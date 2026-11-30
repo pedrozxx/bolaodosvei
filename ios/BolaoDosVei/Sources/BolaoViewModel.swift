@@ -36,6 +36,8 @@ final class BolaoViewModel: ObservableObject {
     @Published var chatMessages: [ChatMessage] = []
     @Published var isSendingChat: Bool = false
     private var chatPollingTask: Task<Void, Never>?
+    /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
+    private var matchesFetchedAt: Date?
 
     // Feedback Banner
     @Published var bannerMessage: String?
@@ -187,6 +189,7 @@ final class BolaoViewModel: ObservableObject {
         let standings = await fetchedStandings
 
         if !schedule.isEmpty {
+            matchesFetchedAt = Date()
             upcomingMatches = schedule
             let todayOnly = schedule.filter { $0.dayOffset == 0 || $0.isLiveNow }
             matches = todayOnly.isEmpty ? schedule : todayOnly
@@ -428,6 +431,7 @@ final class BolaoViewModel: ObservableObject {
         if next.count > 100 { next = Array(next.suffix(100)) }
         chatMessages = next
         repository.saveLocalChat(roomCode: roomCode, messages: next)
+        repository.markChatSentToday(userId: user.id)
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
@@ -463,28 +467,28 @@ final class BolaoViewModel: ObservableObject {
             friends = mergeFriendsWithCurrentUser(friends)
         }
 
-        let allMatches = Dictionary(grouping: upcomingMatches + matches, by: \.id).compactMapValues(\.first).values
+        // Mesma conta do Android (computeUserStats): lista na ordem do calendário, pontos sem o
+        // dobro do Coringa, e sequência atual contada do jogo mais recente para trás.
+        var seenIds = Set<String>()
+        let evaluatedMatches = (upcomingMatches.isEmpty ? matches : upcomingMatches)
+            .filter { seenIds.insert($0.id).inserted }
+            .filter { $0.status != .scheduled && predictions[$0.id] != nil }
+        let evaluated = evaluatedMatches.count
         var exact = 0
         var outcome = 0
-        var evaluated = 0
         var streak = 0
-        var maxStreak = 0
+        var streakBroken = false
 
-        for match in allMatches where match.status != .scheduled {
-            guard let pred = predictions[match.id] else { continue }
-            evaluated += 1
+        for match in evaluatedMatches.reversed() {
+            let pred = predictions[match.id]
             let pts = calculatePredictionPoints(match: match, prediction: pred)
-            if pts >= 10 {
-                exact += 1
+            let basePts = pred?.isJoker == true ? pts / 2 : pts
+            if basePts == 10 { exact += 1 }
+            if basePts >= 5 {
                 outcome += 1
-                streak += 1
-                maxStreak = max(maxStreak, streak)
-            } else if pts > 0 {
-                outcome += 1
-                streak += 1
-                maxStreak = max(maxStreak, streak)
+                if !streakBroken { streak += 1 }
             } else {
-                streak = 0
+                streakBroken = true
             }
         }
 
@@ -493,16 +497,22 @@ final class BolaoViewModel: ObservableObject {
             exactHits: exact,
             outcomeHits: outcome,
             totalEvaluated: evaluated,
-            currentStreak: maxStreak,
+            currentStreak: streak,
             accuracyPercent: accuracy
         )
 
         if let user = currentUser {
             let claimed = repository.loadClaimedChallenges(userId: user.id)
-            let todayIds = Set(matches.map(\.id))
+            // Desafio é diário: só conta jogo de hoje. Lista buscada ontem (app retomado depois da
+            // meia-noite) não conta até a próxima busca, senão os desafios de ontem pagariam de novo.
+            let fetchedToday = matchesFetchedAt.map { Calendar.current.isDateInToday($0) } ?? false
+            let todayMatches = fetchedToday ? matches.filter { $0.dayOffset == 0 } : []
+            let todayIds = Set(todayMatches.map(\.id))
             let todayPredCount = predictions.keys.filter { todayIds.contains($0) }.count
-            let sentChatCount = chatMessages.filter(\.isCurrentUser).count
-            let hitCount = outcome
+            let sentChatToday = repository.hasSentChatToday(userId: user.id)
+            let hitCount = todayMatches.filter {
+                $0.status == .finished && calculatePredictionPoints(match: $0, prediction: predictions[$0.id]) >= 5
+            }.count
 
             dailyChallenges = [
                 DailyChallenge(
@@ -519,14 +529,14 @@ final class BolaoViewModel: ObservableObject {
                     title: "Mande uma mensagem no chat",
                     description: "Participe da resenha da sala no bate-papo.",
                     rewardPoints: 5,
-                    progress: min(1, sentChatCount),
+                    progress: sentChatToday ? 1 : 0,
                     target: 1,
                     claimed: claimed.contains("daily_chat_1")
                 ),
                 DailyChallenge(
                     id: "daily_hit_1",
                     title: "Acerte 1 resultado ou cravada",
-                    description: "Pontue em pelo menos uma partida encerrada/ao vivo.",
+                    description: "Pontue em pelo menos uma partida encerrada hoje.",
                     rewardPoints: 15,
                     progress: min(1, hitCount),
                     target: 1,
