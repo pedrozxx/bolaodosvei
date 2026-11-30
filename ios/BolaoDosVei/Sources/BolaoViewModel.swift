@@ -464,28 +464,28 @@ final class BolaoViewModel: ObservableObject {
             friends = mergeFriendsWithCurrentUser(friends)
         }
 
-        let allMatches = Dictionary(grouping: upcomingMatches + matches, by: \.id).compactMapValues(\.first).values
+        // Mesma conta do Android (computeUserStats): lista na ordem do calendário, pontos sem o
+        // dobro do Coringa, e sequência atual contada do jogo mais recente para trás.
+        var seenIds = Set<String>()
+        let evaluatedMatches = (upcomingMatches.isEmpty ? matches : upcomingMatches)
+            .filter { seenIds.insert($0.id).inserted }
+            .filter { $0.status != .scheduled && predictions[$0.id] != nil }
+        let evaluated = evaluatedMatches.count
         var exact = 0
         var outcome = 0
-        var evaluated = 0
         var streak = 0
-        var maxStreak = 0
+        var streakBroken = false
 
-        for match in allMatches where match.status != .scheduled {
-            guard let pred = predictions[match.id] else { continue }
-            evaluated += 1
+        for match in evaluatedMatches.reversed() {
+            let pred = predictions[match.id]
             let pts = calculatePredictionPoints(match: match, prediction: pred)
-            if pts >= 10 {
-                exact += 1
+            let basePts = pred?.isJoker == true ? pts / 2 : pts
+            if basePts == 10 { exact += 1 }
+            if basePts >= 5 {
                 outcome += 1
-                streak += 1
-                maxStreak = max(maxStreak, streak)
-            } else if pts > 0 {
-                outcome += 1
-                streak += 1
-                maxStreak = max(maxStreak, streak)
+                if !streakBroken { streak += 1 }
             } else {
-                streak = 0
+                streakBroken = true
             }
         }
 
@@ -494,7 +494,7 @@ final class BolaoViewModel: ObservableObject {
             exactHits: exact,
             outcomeHits: outcome,
             totalEvaluated: evaluated,
-            currentStreak: maxStreak,
+            currentStreak: streak,
             accuracyPercent: accuracy
         )
 
