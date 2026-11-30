@@ -41,6 +41,7 @@ import com.bolaodosvei.app.model.UserShopState
 import com.bolaodosvei.app.ui.components.ShopItemIcon
 import com.bolaodosvei.app.ui.components.UserAvatarBadge
 import com.bolaodosvei.app.ui.theme.GoldAccent
+import com.bolaodosvei.app.ui.theme.GoldNeon
 import com.bolaodosvei.app.ui.theme.LocalBolaoTheme
 import kotlin.math.PI
 import kotlin.math.cos
@@ -597,7 +598,7 @@ private fun LiveChatBubblePreview(
         else -> StudioObsidianShell
     }
     val bubbleBorder = when {
-        isVip -> GoldAccent.copy(alpha = 0.8f)
+        isVip -> GoldNeon.copy(alpha = 0.8f) // balão VIP é escuro (#17130A) em qualquer tema
         isGolaco -> Color(0xFF00E676).copy(alpha = 0.7f)
         flair != null -> Color(flair.accentHex).copy(alpha = 0.65f)
         activeTheme.isLightTheme -> activeTheme.borderColor
@@ -796,7 +797,7 @@ private fun BentoShopItemCard(
                             imageVector = Icons.Default.Visibility,
                             contentDescription = null,
                             tint = if (isPreviewed) {
-                                if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent
+                                GoldAccent
                             } else {
                                 activeTheme.textSecondaryColor
                             },
@@ -806,7 +807,7 @@ private fun BentoShopItemCard(
                         Text(
                             text = if (isPreviewed) "Testando" else "Testar",
                             color = if (isPreviewed) {
-                                if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent
+                                GoldAccent
                             } else {
                                 activeTheme.textSecondaryColor
                             },
