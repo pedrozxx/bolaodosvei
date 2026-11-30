@@ -33,6 +33,10 @@ enum League: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
+    /// Pontos corridos: uma tabela só, que vale a temporada inteira. Copa tem grupos e mata-mata,
+    /// e a ESPN devolve a fase de grupos até na final: posição de lá no card do palpite engana.
+    var isRoundRobin: Bool { self == .brasileirao || self == .premierLeague || self == .laLiga }
+
     var displayName: String {
         switch self {
         case .brasileirao: return "Brasileirão Série A"

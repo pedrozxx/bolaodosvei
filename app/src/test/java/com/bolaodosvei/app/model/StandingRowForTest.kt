@@ -21,4 +21,10 @@ class StandingRowForTest {
     @Test fun siglaIgualNaoBastaParaMostrarPosicao() = assertNull(tabela.rowFor(time("Camboriú", "CAM")))
 
     @Test fun timeForaDaTabelaNaoMostraNada() = assertNull(tabela.rowFor(time("Getafe", "GET")))
+
+    /** Copa (grupos e mata-mata) não mostra posição: a ESPN devolve a fase de grupos até na final. */
+    @Test fun soPontosCorridosMostramPosicao() = assertEquals(
+        setOf(League.BRASILEIRAO, League.PREMIER_LEAGUE, League.LA_LIGA),
+        League.entries.filter { it.isRoundRobin }.toSet()
+    )
 }

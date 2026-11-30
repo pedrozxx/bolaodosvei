@@ -71,7 +71,13 @@ enum class League(
         espnSlug = "conmebol.sudamericana",
         badgeTag = "SUL",
         accentColorHex = 0xFF06B6D4
-    )
+    );
+
+    /**
+     * Pontos corridos: uma tabela só, que vale a temporada inteira. Copa tem grupos e mata-mata,
+     * e a ESPN devolve a fase de grupos até na final: posição de lá no card do palpite engana.
+     */
+    val isRoundRobin: Boolean get() = this == BRASILEIRAO || this == PREMIER_LEAGUE || this == LA_LIGA
 }
 
 enum class MatchStatus {

@@ -412,7 +412,7 @@ private struct BolaoMatchesView: View {
                     .overlay(RoundedRectangle(cornerRadius: 18).stroke(ObsidianTheme.border, lineWidth: 1))
                 } else {
                     ForEach(filteredMatches) { match in
-                        let table = viewModel.liveStandingLeagues.contains(match.league)
+                        let table = match.league.isRoundRobin && viewModel.liveStandingLeagues.contains(match.league)
                             ? (viewModel.standingsByLeague[match.league] ?? []) : []
                         MatchBentoCard(
                             match: match,
