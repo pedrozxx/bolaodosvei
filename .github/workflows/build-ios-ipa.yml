@@ -15,9 +15,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-ipa-${{ github.ref }}
-  # Em PR, um push novo cancela o build antigo; na main todo commit gera o seu IPA.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Em PR, um push novo cancela o build antigo do mesmo PR. Fora de PR cada execução tem grupo
+  # próprio: um grupo compartilhado cancelaria o build que estivesse esperando na fila.
+  group: ios-ipa-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   build-ipa:
@@ -48,7 +49,9 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+      # Em PR o build só confere se compila: código ainda não revisado não vira IPA para download.
       - name: Package BolaoDosVei.ipa
+        if: github.event_name != 'pull_request'
         working-directory: ios/BolaoDosVei
         run: |
           mkdir -p build/ipa/Payload
@@ -57,6 +60,7 @@ jobs:
           zip -r ../../BolaoDosVei.ipa Payload
 
       - name: Upload BolaoDosVei.ipa artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: BolaoDosVei-iOS-IPA
