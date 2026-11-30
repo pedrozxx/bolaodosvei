@@ -54,17 +54,17 @@ bolaodosvei/
 
 ### 1. Android (Kotlin + Jetpack Compose)
 
-- **Requisitos**: JDK 17 e Gradle 8.13 (ou Android Studio com SDK 36).
+- **Requisitos**: JDK 17 e Android SDK 36 (ou Android Studio). O Gradle 8.13 vem pelo wrapper do repositório, sem instalação.
 - **Compilar APK de debug**:
 
 ```bash
-gradle assembleDebug
+./gradlew assembleDebug
 ```
 
-No Windows (usando o Gradle 8.13 local):
+No Windows:
 
 ```powershell
-& "C:\Gradle\gradle-8.13\bin\gradle.bat" assembleDebug
+.\gradlew.bat assembleDebug
 ```
 
 O APK será gerado em `app/build/outputs/apk/debug/app-debug.apk`.
