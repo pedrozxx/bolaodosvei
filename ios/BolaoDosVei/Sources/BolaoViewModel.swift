@@ -428,6 +428,7 @@ final class BolaoViewModel: ObservableObject {
         if next.count > 100 { next = Array(next.suffix(100)) }
         chatMessages = next
         repository.saveLocalChat(roomCode: roomCode, messages: next)
+        repository.markChatSentToday(userId: user.id)
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
@@ -499,10 +500,14 @@ final class BolaoViewModel: ObservableObject {
 
         if let user = currentUser {
             let claimed = repository.loadClaimedChallenges(userId: user.id)
-            let todayIds = Set(matches.map(\.id))
+            // Desafio é diário: só conta o que aconteceu hoje (igual ao Android).
+            let todayMatches = matches.filter { $0.dayOffset == 0 }
+            let todayIds = Set(todayMatches.map(\.id))
             let todayPredCount = predictions.keys.filter { todayIds.contains($0) }.count
-            let sentChatCount = chatMessages.filter(\.isCurrentUser).count
-            let hitCount = outcome
+            let sentChatToday = repository.hasSentChatToday(userId: user.id)
+            let hitCount = todayMatches.filter {
+                $0.status == .finished && calculatePredictionPoints(match: $0, prediction: predictions[$0.id]) >= 5
+            }.count
 
             dailyChallenges = [
                 DailyChallenge(
@@ -519,14 +524,14 @@ final class BolaoViewModel: ObservableObject {
                     title: "Mande uma mensagem no chat",
                     description: "Participe da resenha da sala no bate-papo.",
                     rewardPoints: 5,
-                    progress: min(1, sentChatCount),
+                    progress: sentChatToday ? 1 : 0,
                     target: 1,
                     claimed: claimed.contains("daily_chat_1")
                 ),
                 DailyChallenge(
                     id: "daily_hit_1",
                     title: "Acerte 1 resultado ou cravada",
-                    description: "Pontue em pelo menos uma partida encerrada/ao vivo.",
+                    description: "Pontue em pelo menos uma partida encerrada hoje.",
                     rewardPoints: 15,
                     progress: min(1, hitCount),
                     target: 1,

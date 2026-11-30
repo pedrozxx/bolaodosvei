@@ -496,6 +496,14 @@ final class AppRepository {
         return writeStoredShopData(userId: userId, data: shopData)
     }
 
+    func hasSentChatToday(userId: String) -> Bool {
+        defaults.bool(forKey: "chat_sent_\(userId)_\(todayKey())")
+    }
+
+    func markChatSentToday(userId: String) {
+        defaults.set(true, forKey: "chat_sent_\(userId)_\(todayKey())")
+    }
+
     private func todayKey() -> String {
         let fmt = DateFormatter()
         fmt.calendar = Calendar(identifier: .gregorian)
