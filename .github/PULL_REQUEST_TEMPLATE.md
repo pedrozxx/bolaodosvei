@@ -11,7 +11,7 @@ Descreva o que foi alterado e por quê.
 Marque o que foi testado e verificado:
 
 ### Android (`app/`)
-- [ ] `gradle assembleDebug` passou sem erros
+- [ ] `./gradlew assembleDebug` passou sem erros
 - [ ] Fluxos afetados testados no emulador/dispositivo
 
 ### iOS (`ios/BolaoDosVei/`)
