@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -381,13 +382,13 @@ private fun MatchPredictionCard(
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
-    var draftHome by remember(match.id, savedPrediction) {
+    var draftHome by rememberSaveable(match.id, savedPrediction) {
         mutableIntStateOf(savedPrediction?.homeScore ?: 1)
     }
-    var draftAway by remember(match.id, savedPrediction) {
+    var draftAway by rememberSaveable(match.id, savedPrediction) {
         mutableIntStateOf(savedPrediction?.awayScore ?: 1)
     }
-    var showFriends by remember(match.id) { mutableStateOf(false) }
+    var showFriends by rememberSaveable(match.id) { mutableStateOf(false) }
 
     val isLive = match.status == MatchStatus.LIVE || match.status == MatchStatus.HALFTIME
     val isLocked = match.status != MatchStatus.SCHEDULED

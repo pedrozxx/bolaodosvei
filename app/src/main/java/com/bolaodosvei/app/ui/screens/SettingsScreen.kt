@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -511,9 +512,9 @@ private fun EditProfileSection(
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
-    var name by remember(user.id, user.name) { mutableStateOf(user.name) }
-    var selectedColor by remember(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
-    var selectedLeague by remember(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
+    var name by rememberSaveable(user.id, user.name) { mutableStateOf(user.name) }
+    var selectedColor by rememberSaveable(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
+    var selectedLeague by rememberSaveable(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
