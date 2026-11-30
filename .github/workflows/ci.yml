@@ -42,5 +42,8 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Run Android unit tests
+        run: gradle testDebugUnitTest
+
       - name: Build Android Debug APK
         run: gradle assembleDebug
