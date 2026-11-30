@@ -13,18 +13,31 @@ function isReservedKey(key) {
   return RESERVED_KEYS.has(key) || RESERVED_KEYS.has(key.toLowerCase());
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function loadDb() {
+  if (!fs.existsSync(DATA_FILE)) return { salas: {} };
   try {
-    if (fs.existsSync(DATA_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-      if (parsed && typeof parsed === "object" && parsed.salas && typeof parsed.salas === "object") {
-        return parsed;
-      }
-    }
+    const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    if (isPlainObject(parsed) && isPlainObject(parsed.salas)) return parsed;
+    throw new Error("formato inesperado (falta o objeto \"salas\")");
   } catch (e) {
-    console.error("Erro ao ler banco:", e.message);
+    // Não sobe com banco vazio: a primeira escrita gravaria o vazio por cima do arquivo, e os apps
+    // tratariam "sala vazia" como verdade e apagariam o chat guardado no aparelho.
+    console.error(`Não foi possível ler ${DATA_FILE}: ${e.message}`);
+    console.error("Nada foi alterado. Corrija ou mova o arquivo e inicie o servidor de novo.");
+    process.exit(1);
   }
-  return { salas: {} };
+}
+
+function roomEntryFor(room) {
+  const entry = Object.prototype.hasOwnProperty.call(db.salas, room) ? db.salas[room] : null;
+  if (!isPlainObject(entry)) {
+    db.salas[room] = { participantes: {}, chat: [] };
+  }
+  return db.salas[room];
 }
 
 let saveQueue = Promise.resolve();
@@ -101,7 +114,7 @@ function readJsonBody(req, res) {
 
 const db = loadDb();
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -154,13 +167,11 @@ const server = http.createServer(async (req, res) => {
     const payload = await readJsonBody(req, res);
     if (!payload) return;
 
-    if (!Object.prototype.hasOwnProperty.call(db.salas, room)) {
-      db.salas[room] = { participantes: {}, chat: [] };
+    const roomEntry = roomEntryFor(room);
+    if (!isPlainObject(roomEntry.participantes)) {
+      roomEntry.participantes = {};
     }
-    if (!db.salas[room].participantes || typeof db.salas[room].participantes !== "object") {
-      db.salas[room].participantes = {};
-    }
-    db.salas[room].participantes[userId] = payload;
+    roomEntry.participantes[userId] = payload;
 
     try {
       await saveDb(db);
@@ -227,38 +238,63 @@ const server = http.createServer(async (req, res) => {
       senderTitle: typeof payload.senderTitle === "string" ? payload.senderTitle.trim().slice(0, 80) : "",
       senderFlair: typeof payload.senderFlair === "string" ? payload.senderFlair.trim().slice(0, 80) : "",
       text: trimmedText,
-      timestampMillis: typeof payload.timestampMillis === "number" && Number.isFinite(payload.timestampMillis)
-        ? payload.timestampMillis
-        : Date.now(),
+      // O relógio do servidor manda: horário vindo do cliente fixava mensagem no fim do chat para sempre.
+      timestampMillis: Date.now(),
     };
 
-    if (!Object.prototype.hasOwnProperty.call(db.salas, room)) {
-      db.salas[room] = { participantes: {}, chat: [] };
+    const roomEntry = roomEntryFor(room);
+    if (!Array.isArray(roomEntry.chat)) {
+      roomEntry.chat = [];
     }
-    if (!Array.isArray(db.salas[room].chat)) {
-      db.salas[room].chat = [];
+    // Mesmo id = reenvio da mesma mensagem: não duplica (id repetido derruba a lista do chat nos apps).
+    // O mesmo id com outro conteúdo é recusado.
+    const existing = roomEntry.chat.find((m) => m && m.id === message.id);
+    if (existing) {
+      const isRetry = existing.senderId === message.senderId && existing.text === message.text;
+      res.writeHead(isRetry ? 200 : 422);
+      res.end(JSON.stringify(isRetry
+        ? { ok: true, count: roomEntry.chat.length }
+        : { error: "Id de mensagem já usado" }));
+      return;
     }
-    db.salas[room].chat.push(message);
-    if (db.salas[room].chat.length > MAX_CHAT_MESSAGES) {
-      db.salas[room].chat = db.salas[room].chat.slice(-MAX_CHAT_MESSAGES);
+    roomEntry.chat.push(message);
+    if (roomEntry.chat.length > MAX_CHAT_MESSAGES) {
+      roomEntry.chat = roomEntry.chat.slice(-MAX_CHAT_MESSAGES);
     }
 
     try {
       await saveDb(db);
     } catch (saveErr) {
       console.error("Erro ao salvar banco:", saveErr.message);
+      // Sem isto, o reenvio acharia a mensagem na memória e responderia 200 sem nada no disco.
+      roomEntry.chat = roomEntry.chat.filter((m) => m !== message);
       res.writeHead(500);
       res.end(JSON.stringify({ error: "Erro ao persistir dados" }));
       return;
     }
 
     res.writeHead(200);
-    res.end(JSON.stringify({ ok: true, count: db.salas[room].chat.length }));
+    res.end(JSON.stringify({ ok: true, count: roomEntry.chat.length }));
     return;
   }
 
   res.writeHead(404);
   res.end(JSON.stringify({ error: "Rota não encontrada" }));
+}
+
+const server = http.createServer(async (req, res) => {
+  // Rede de segurança: um erro inesperado vira 500 nesta requisição em vez de derrubar o processo.
+  try {
+    await handleRequest(req, res);
+  } catch (err) {
+    console.error("Erro inesperado:", err);
+    if (!res.headersSent) {
+      res.writeHead(500);
+      res.end(JSON.stringify({ error: "Erro interno" }));
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
 server.listen(PORT, () => {

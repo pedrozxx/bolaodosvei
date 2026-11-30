@@ -4,7 +4,8 @@
   "description": "Servidor leve de sincronização de salas por código para o app Bolão dos Véi",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test server.test.js"
   },
   "engines": {
     "node": ">=18"
