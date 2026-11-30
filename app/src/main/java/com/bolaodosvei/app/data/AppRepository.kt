@@ -718,9 +718,10 @@ class AppRepository(context: Context) {
     // --- Live Data Fetcher (ESPN Public JSON API with Real Club Crests & Local Timezone) ---
 
     suspend fun fetchLiveMatches(): List<Match> =
-        fetchScheduleMatches().filter { it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }
+        fetchScheduleMatches().orEmpty().filter { it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }
 
-    suspend fun fetchScheduleMatches(): List<Match> = withContext(Dispatchers.IO) {
+    /** null = nenhuma requisição à ESPN respondeu (sem rede ou ESPN fora); lista vazia = respondeu e não há jogos. */
+    suspend fun fetchScheduleMatches(): List<Match>? = withContext(Dispatchers.IO) {
         val localTz = TimeZone.getDefault()
         val todayCal = Calendar.getInstance(localTz)
         val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }
@@ -730,13 +731,15 @@ class AppRepository(context: Context) {
             espnDateFmt.format(cal.time)
         }
 
-        val allRaw = coroutineScope {
+        val results = coroutineScope {
             League.entries.flatMap { league ->
                 dateParams.map { dateParam ->
                     async { fetchEspnScoreboardForDate(league, dateParam, todayCal, localTz) }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
+        if (results.all { it == null }) return@withContext null
+        val allRaw = results.filterNotNull().flatten()
 
         val seenIds = HashSet<String>()
         val deduped = mutableListOf<Match>()
@@ -759,14 +762,12 @@ class AppRepository(context: Context) {
         )
     }
 
+    /** Só as ligas que a ESPN devolveu agora; quem chama mantém o que já tinha para as outras. */
     suspend fun fetchStandings(): Map<League, List<StandingRow>> = withContext(Dispatchers.IO) {
         coroutineScope {
             League.entries.map { league ->
-                async {
-                    val fetched = fetchEspnStandings(league)
-                    league to fetched.ifEmpty { getDefaultStandings(league) }
-                }
-            }.awaitAll().toMap()
+                async { league to fetchEspnStandings(league) }
+            }.awaitAll().filter { it.second.isNotEmpty() }.toMap()
         }
     }
 
@@ -831,9 +832,9 @@ class AppRepository(context: Context) {
         dateParam: String,
         todayCal: Calendar,
         localTz: TimeZone
-    ): List<Match> {
+    ): List<Match>? {
         val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.espnSlug}/scoreboard?dates=$dateParam"
-        val body = httpGet(url) ?: return emptyList()
+        val body = httpGet(url) ?: return null
         val localTimeFmt = SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = localTz }
         val localDateFmt = SimpleDateFormat("dd/MM", Locale.getDefault()).apply { timeZone = localTz }
 
@@ -842,11 +843,11 @@ class AppRepository(context: Context) {
             val events = root.optJSONArray("events") ?: return emptyList()
             val list = mutableListOf<Match>()
             for (i in 0 until events.length()) {
-                val event = events.getJSONObject(i)
+                val event = events.optJSONObject(i) ?: continue
                 val id = "${league.id}_${event.optString("id", i.toString())}"
                 val competitions = event.optJSONArray("competitions") ?: continue
                 if (competitions.length() == 0) continue
-                val comp = competitions.getJSONObject(0)
+                val comp = competitions.optJSONObject(0) ?: continue
                 val competitors = comp.optJSONArray("competitors") ?: continue
                 if (competitors.length() < 2) continue
 
@@ -885,13 +886,13 @@ class AppRepository(context: Context) {
                 var homeObj: JSONObject? = null
                 var awayObj: JSONObject? = null
                 for (c in 0 until competitors.length()) {
-                    val item = competitors.getJSONObject(c)
+                    val item = competitors.optJSONObject(c) ?: continue
                     if (item.optString("homeAway") == "home") homeObj = item else awayObj = item
                 }
                 if (homeObj == null || awayObj == null) continue
 
-                val homeTeamObj = homeObj.getJSONObject("team")
-                val awayTeamObj = awayObj.getJSONObject("team")
+                val homeTeamObj = homeObj.optJSONObject("team") ?: continue
+                val awayTeamObj = awayObj.optJSONObject("team") ?: continue
                 val venue = comp.optJSONObject("venue")?.optString("fullName", "Estádio") ?: "Estádio"
 
                 list.add(
@@ -924,7 +925,7 @@ class AppRepository(context: Context) {
             }
             list
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 

@@ -191,9 +191,7 @@ final class BolaoViewModel: ObservableObject {
             let todayOnly = schedule.filter { $0.dayOffset == 0 || $0.isLiveNow }
             matches = todayOnly.isEmpty ? schedule : todayOnly
         }
-        if !standings.isEmpty {
-            standingsByLeague = standings
-        }
+        standingsByLeague.merge(standings) { _, fresh in fresh }
 
         if let user = currentUser {
             shopState = repository.creditMatchPoints(userId: user.id, matches: upcomingMatches, predictions: predictions)

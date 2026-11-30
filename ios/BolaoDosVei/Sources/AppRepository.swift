@@ -679,12 +679,12 @@ final class AppRepository {
         await withTaskGroup(of: (League, [StandingRow]).self) { group in
             for league in League.allCases {
                 group.addTask { [self] in
-                    let fetched = await self.fetchEspnStandings(league: league)
-                    return (league, fetched.isEmpty ? self.defaultStandings(for: league) : fetched)
+                    // Só o que a ESPN devolveu agora; quem chama mantém o que já tinha para as outras ligas.
+                    return (league, await self.fetchEspnStandings(league: league))
                 }
             }
             var result: [League: [StandingRow]] = [:]
-            for await (league, rows) in group {
+            for await (league, rows) in group where !rows.isEmpty {
                 result[league] = rows
             }
             return result

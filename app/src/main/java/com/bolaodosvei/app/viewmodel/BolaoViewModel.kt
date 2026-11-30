@@ -129,6 +129,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val previousMatches = _uiState.value.matches.associateBy { it.id }
                 val allSchedule = repository.fetchScheduleMatches()
+                if (allSchedule == null) {
+                    // Falha não é "sem jogos": mantém os últimos placares na tela e avisa.
+                    showBanner("Sem conexão com a ESPN: mostrando os últimos placares")
+                    return@launch
+                }
                 val fetchedMatches = allSchedule.filter {
                     it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME
                 }
@@ -155,7 +160,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         matches = fetchedMatches,
                         upcomingMatches = allSchedule,
-                        standings = fetchedStandings,
+                        standings = state.standings + fetchedStandings,
                         isRefreshing = false,
                         lastUpdated = currentTimeString(),
                         shopState = updatedShop,
