@@ -35,6 +35,15 @@ class CalculatePredictionPointsTest {
 
     @Test fun resultadoErradoVale0() = assertEquals(0, pontos(jogo(2, 1), palpite(1, 1)))
 
+    @Test fun empateRealComPalpiteDeVitoriaVale0() = assertEquals(0, pontos(jogo(1, 1), palpite(2, 0)))
+
+    @Test fun vitoriaDoVisitanteComPalpiteDeEmpateVale0() = assertEquals(0, pontos(jogo(0, 2), palpite(1, 1)))
+
+    @Test fun vitoriaDoVisitanteComPalpiteDoMandanteVale0() = assertEquals(0, pontos(jogo(0, 2), palpite(2, 0)))
+
+    /** O card e o ranking mostram pontos provisórios durante o jogo. */
+    @Test fun jogoAoVivoJaContaPontos() = assertEquals(10, pontos(jogo(1, 0, MatchStatus.LIVE), palpite(1, 0)))
+
     @Test fun coringaDobraOPlacarExato() = assertEquals(20, pontos(jogo(2, 1), palpite(2, 1, coringa = true)))
 
     @Test fun coringaDobraOSaldo() = assertEquals(14, pontos(jogo(3, 2), palpite(2, 1, coringa = true)))

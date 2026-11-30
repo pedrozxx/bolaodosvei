@@ -24,7 +24,7 @@ Antes de abrir o PR, execute os checks correspondentes às áreas que você alte
   ```bash
   gradle testDebugUnitTest assembleDebug
   ```
-  *(No Windows: `& "C:\Gradle\gradle-8.13\bin\gradle.bat" assembleDebug`)*
+  *(No Windows: `& "C:\Gradle\gradle-8.13\bin\gradle.bat" testDebugUnitTest assembleDebug`)*
 
 - **Servidor Node.js** (requer Node.js >= 18):
   ```bash
