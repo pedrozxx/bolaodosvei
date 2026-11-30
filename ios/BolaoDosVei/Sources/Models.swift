@@ -255,6 +255,11 @@ func calculatePredictionPoints(match: Match, prediction: Prediction?) -> Int {
     return prediction.isJoker ? base * 2 : base
 }
 
+/// Pontos que já podem virar crédito permanente na loja: só com o jogo encerrado (placar parcial ainda muda).
+func creditablePredictionPoints(match: Match, prediction: Prediction?) -> Int {
+    match.status == .finished ? calculatePredictionPoints(match: match, prediction: prediction) : 0
+}
+
 // MARK: - User, Friends & Stats
 
 struct UserAccount: Identifiable, Codable, Hashable {

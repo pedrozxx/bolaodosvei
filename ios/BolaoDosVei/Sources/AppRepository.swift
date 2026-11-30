@@ -429,7 +429,7 @@ final class AppRepository {
         var current = readStoredShopData(userId: userId)
         var changed = false
         for match in matches {
-            let pts = calculatePredictionPoints(match: match, prediction: predictions[match.id])
+            let pts = creditablePredictionPoints(match: match, prediction: predictions[match.id])
             let prev = current.creditedMatchPoints[match.id] ?? 0
             if pts > prev {
                 current.creditedMatchPoints[match.id] = pts
