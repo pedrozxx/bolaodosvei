@@ -496,6 +496,14 @@ final class AppRepository {
         return writeStoredShopData(userId: userId, data: shopData)
     }
 
+    func hasSentChatToday(userId: String) -> Bool {
+        defaults.bool(forKey: "chat_sent_\(userId)_\(todayKey())")
+    }
+
+    func markChatSentToday(userId: String) {
+        defaults.set(true, forKey: "chat_sent_\(userId)_\(todayKey())")
+    }
+
     private func todayKey() -> String {
         let fmt = DateFormatter()
         fmt.calendar = Calendar(identifier: .gregorian)
@@ -564,7 +572,12 @@ final class AppRepository {
     }
 
     private func parseChatArray(_ arr: [[String: Any]], currentUserId: String?) -> [ChatMessage] {
-        arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
+        // id repetido vira uma mensagem só: o ForEach do chat usa o id como identidade.
+        // Descarta ANTES de ordenar, como o Android (recentUniqueChat): fica a primeira cópia na ordem
+        // do servidor, porque o horário vem do cliente e pode ser forjado para passar na frente.
+        var seenIds = Set<String>()
+        return arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
+            .filter { seenIds.insert($0.id).inserted }
             .sorted { $0.timestampMillis < $1.timestampMillis }
             .suffix(100)
             .map { $0 }
@@ -583,7 +596,8 @@ final class AppRepository {
         if let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
             return parseChatArray(arr, currentUserId: currentUserId)
         } else if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let values = dict.values.compactMap { $0 as? [String: Any] }
+            // Chaves do POST no Firebase são cronológicas: em ordem de chave = ordem do servidor.
+            let values = dict.sorted { $0.key < $1.key }.compactMap { $0.value as? [String: Any] }
             return parseChatArray(values, currentUserId: currentUserId)
         }
         return nil

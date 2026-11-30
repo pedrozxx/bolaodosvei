@@ -650,7 +650,7 @@ class AppRepository(context: Context) {
             val obj = arr.optJSONObject(i) ?: continue
             parseChatMessageObj(obj, currentUserId)?.let { list.add(it) }
         }
-        return list.sortedBy { it.timestampMillis }.takeLast(100)
+        return list.recentUniqueChat()
     }
 
     suspend fun fetchRoomChat(roomCode: String, currentUserId: String?): List<ChatMessage>? = withContext(Dispatchers.IO) {
@@ -669,12 +669,12 @@ class AppRepository(context: Context) {
             } else {
                 val root = JSONObject(trimmed)
                 val list = mutableListOf<ChatMessage>()
-                val keys = root.keys()
-                while (keys.hasNext()) {
-                    val obj = root.optJSONObject(keys.next()) ?: continue
+                // Chaves do POST no Firebase são cronológicas: em ordem de chave = ordem do servidor.
+                root.keys().asSequence().sorted().forEach { key ->
+                    val obj = root.optJSONObject(key) ?: return@forEach
                     parseChatMessageObj(obj, currentUserId)?.let { list.add(it) }
                 }
-                list.sortedBy { it.timestampMillis }.takeLast(100)
+                list.recentUniqueChat()
             }
         } catch (_: Exception) {
             null
