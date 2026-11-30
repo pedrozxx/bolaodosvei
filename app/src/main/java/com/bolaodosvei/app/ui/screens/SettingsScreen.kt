@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +70,7 @@ fun SettingsScreen(
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
-    var currentTab by remember { mutableStateOf(SettingsTab.THEMES) }
+    var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
@@ -187,8 +188,8 @@ private fun ThemesPickerSection(
     onSelectTheme: (AppThemePreset) -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    var filter by remember { mutableStateOf(ThemeFilter.BRASILEIRAO) }
-    var searchQuery by remember { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(ThemeFilter.BRASILEIRAO) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val filteredThemes = remember(filter, searchQuery) {
         val base = when (filter) {
@@ -515,9 +516,9 @@ private fun EditProfileSection(
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
-    var name by remember(user.id, user.name) { mutableStateOf(user.name) }
-    var selectedColor by remember(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
-    var selectedLeague by remember(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
+    var name by rememberSaveable(user.id, user.name) { mutableStateOf(user.name) }
+    var selectedColor by rememberSaveable(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
+    var selectedLeague by rememberSaveable(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
