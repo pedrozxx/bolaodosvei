@@ -1,5 +1,9 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -522,13 +526,14 @@ private fun EditProfileSection(
         uri?.let(onUpdateProfilePhoto)
     }
 
+    // Nome de cada cor para o TalkBack (a cor sozinha não diz nada a quem não a vê).
     val badgeColors = listOf(
-        0xFF00C853L,
-        0xFFFFD600L,
-        0xFF3B82F6L,
-        0xFFEF4444L,
-        0xFFA855F7L,
-        0xFFF97316L
+        0xFF00C853L to "verde",
+        0xFFFFD600L to "amarelo",
+        0xFF3B82F6L to "azul",
+        0xFFEF4444L to "vermelho",
+        0xFFA855F7L to "roxo",
+        0xFFF97316L to "laranja"
     )
 
     LazyColumn(
@@ -614,7 +619,7 @@ private fun EditProfileSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                badgeColors.forEach { hex ->
+                                badgeColors.forEach { (hex, colorName) ->
                                     val chosen = hex == selectedColor
                                     Box(
                                         modifier = Modifier
@@ -626,7 +631,8 @@ private fun EditProfileSection(
                                                 color = if (chosen) ctaBg else Color.Transparent,
                                                 shape = CircleShape
                                             )
-                                            .clickable { selectedColor = hex }
+                                            .selectable(selected = chosen, role = Role.RadioButton) { selectedColor = hex }
+                                            .semantics { contentDescription = "Cor $colorName" }
                                     )
                                 }
                             }

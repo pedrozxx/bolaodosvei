@@ -1,5 +1,7 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -604,7 +606,7 @@ private fun MatchPredictionCard(
                             ),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable {
+                                .toggleable(value = isJoker, role = Role.Switch) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleJoker()
                                 }
@@ -616,7 +618,7 @@ private fun MatchPredictionCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Star,
-                                    contentDescription = "Coringa 2x",
+                                    contentDescription = null,
                                     tint = if (isJoker) GoldAccent else activeTheme.textSecondaryColor,
                                     modifier = Modifier.size(11.dp)
                                 )
