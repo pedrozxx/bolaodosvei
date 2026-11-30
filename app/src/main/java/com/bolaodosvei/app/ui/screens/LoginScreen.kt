@@ -1,5 +1,9 @@
 package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +27,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,21 +46,22 @@ fun LoginScreen(
     onLogin: (String, String) -> Result<UserAccount>,
     onRegister: (String, String, String, Long, League) -> Result<UserAccount>
 ) {
-    var isRegisterMode by remember { mutableStateOf(true) }
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableLongStateOf(0xFF00C853L) }
-    var selectedLeague by remember { mutableStateOf(League.BRASILEIRAO) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isRegisterMode by rememberSaveable { mutableStateOf(true) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") } // senha fora do estado salvo: ao girar, só ela é redigitada
+    var selectedColor by rememberSaveable { mutableLongStateOf(0xFF00C853L) }
+    var selectedLeague by rememberSaveable { mutableStateOf(League.BRASILEIRAO) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Nome de cada cor para o TalkBack (a cor sozinha não diz nada a quem não a vê).
     val badgeColors = listOf(
-        0xFF00C853L,
-        0xFFFFD600L,
-        0xFF3B82F6L,
-        0xFFEF4444L,
-        0xFFA855F7L,
-        0xFFF97316L
+        0xFF00C853L to "verde",
+        0xFFFFD600L to "amarelo",
+        0xFF3B82F6L to "azul",
+        0xFFEF4444L to "vermelho",
+        0xFFA855F7L to "roxo",
+        0xFFF97316L to "laranja"
     )
 
     Box(
@@ -186,6 +196,10 @@ fun LoginScreen(
                             onValueChange = { name = it },
                             label = { Text("Seu nome ou apelido") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -202,7 +216,7 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            badgeColors.forEach { hex ->
+                            badgeColors.forEach { (hex, colorName) ->
                                 val chosen = hex == selectedColor
                                 Box(
                                     modifier = Modifier
@@ -214,7 +228,8 @@ fun LoginScreen(
                                             color = if (chosen) Color.White else Color(0xFF27272A),
                                             shape = CircleShape
                                         )
-                                        .clickable { selectedColor = hex }
+                                        .selectable(selected = chosen, role = Role.RadioButton) { selectedColor = hex }
+                                        .semantics { contentDescription = "Cor $colorName" }
                                 )
                             }
                         }
@@ -246,6 +261,7 @@ fun LoginScreen(
                         value = email,
                         onValueChange = { email = it },
                         label = { Text("E-mail") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -256,6 +272,7 @@ fun LoginScreen(
                         onValueChange = { password = it },
                         label = { Text("Senha") },
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()

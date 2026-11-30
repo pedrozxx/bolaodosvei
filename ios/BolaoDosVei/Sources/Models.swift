@@ -33,6 +33,10 @@ enum League: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
+    /// Pontos corridos: uma tabela só, que vale a temporada inteira. Copa tem grupos e mata-mata,
+    /// e a ESPN devolve a fase de grupos até na final: posição de lá no card do palpite engana.
+    var isRoundRobin: Bool { self == .brasileirao || self == .premierLeague || self == .laLiga }
+
     var displayName: String {
         switch self {
         case .brasileirao: return "Brasileirão Série A"
@@ -124,6 +128,14 @@ enum MatchDayFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var label: String { rawValue }
+}
+
+extension Array where Element == StandingRow {
+    /// Linha de um time do jogo na classificação, pelo nome (placar e tabela usam o mesmo shortDisplayName da ESPN).
+    /// Sem casar pela sigla: em copa com grupos, a sigla de outro clube mostraria a posição errada.
+    func row(for team: TeamInfo) -> StandingRow? {
+        first { $0.teamName.caseInsensitiveCompare(team.name) == .orderedSame }
+    }
 }
 
 struct TeamInfo: Codable, Hashable {
@@ -253,6 +265,11 @@ func calculatePredictionPoints(match: Match, prediction: Prediction?) -> Int {
         }
     }
     return prediction.isJoker ? base * 2 : base
+}
+
+/// Pontos que já podem virar crédito permanente na loja: só com o jogo encerrado (placar parcial ainda muda).
+func creditablePredictionPoints(match: Match, prediction: Prediction?) -> Int {
+    match.status == .finished ? calculatePredictionPoints(match: match, prediction: prediction) : 0
 }
 
 // MARK: - User, Friends & Stats

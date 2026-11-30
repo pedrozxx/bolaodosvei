@@ -429,7 +429,7 @@ final class AppRepository {
         var current = readStoredShopData(userId: userId)
         var changed = false
         for match in matches {
-            let pts = calculatePredictionPoints(match: match, prediction: predictions[match.id])
+            let pts = creditablePredictionPoints(match: match, prediction: predictions[match.id])
             let prev = current.creditedMatchPoints[match.id] ?? 0
             if pts > prev {
                 current.creditedMatchPoints[match.id] = pts
@@ -494,6 +494,14 @@ final class AppRepository {
         var shopData = readStoredShopData(userId: userId)
         shopData.bonusPoints += rewardPoints
         return writeStoredShopData(userId: userId, data: shopData)
+    }
+
+    func hasSentChatToday(userId: String) -> Bool {
+        defaults.bool(forKey: "chat_sent_\(userId)_\(todayKey())")
+    }
+
+    func markChatSentToday(userId: String) {
+        defaults.set(true, forKey: "chat_sent_\(userId)_\(todayKey())")
     }
 
     private func todayKey() -> String {
@@ -564,7 +572,12 @@ final class AppRepository {
     }
 
     private func parseChatArray(_ arr: [[String: Any]], currentUserId: String?) -> [ChatMessage] {
-        arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
+        // id repetido vira uma mensagem só: o ForEach do chat usa o id como identidade.
+        // Descarta ANTES de ordenar, como o Android (recentUniqueChat): fica a primeira cópia na ordem
+        // do servidor, porque o horário vem do cliente e pode ser forjado para passar na frente.
+        var seenIds = Set<String>()
+        return arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
+            .filter { seenIds.insert($0.id).inserted }
             .sorted { $0.timestampMillis < $1.timestampMillis }
             .suffix(100)
             .map { $0 }
@@ -583,7 +596,8 @@ final class AppRepository {
         if let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
             return parseChatArray(arr, currentUserId: currentUserId)
         } else if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let values = dict.values.compactMap { $0 as? [String: Any] }
+            // Chaves do POST no Firebase são cronológicas: em ordem de chave = ordem do servidor.
+            let values = dict.sorted { $0.key < $1.key }.compactMap { $0.value as? [String: Any] }
             return parseChatArray(values, currentUserId: currentUserId)
         }
         return nil
@@ -626,7 +640,9 @@ final class AppRepository {
 
     // MARK: - Parallel ESPN Live Scoreboard & Schedule (Local Timezone)
 
-    func fetchScheduleMatches() async -> [Match] {
+    /// nil = nenhuma requisição à ESPN respondeu; lista vazia = respondeu e não há jogos.
+    /// Liga com alguma data sem resposta fica com os jogos dela em `previous`, em vez de sumir da tela.
+    func fetchScheduleMatches(previous: [Match] = []) async -> [Match]? {
         let localTz = TimeZone.current
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = localTz
@@ -644,25 +660,29 @@ final class AppRepository {
             cal.date(byAdding: .day, value: offset, to: startOfToday).map { espnDateFmt.string(from: $0) }
         }
 
-        let collected: [Match] = await withTaskGroup(of: [Match].self) { group in
+        let results: [(League, [Match]?)] = await withTaskGroup(of: (League, [Match]?).self) { group in
             for league in League.allCases {
                 for dateParam in dateParams {
                     group.addTask { [self] in
-                        await self.fetchEspnScoreboardForDate(
+                        (league, await self.fetchEspnScoreboardForDate(
                             league: league,
                             dateParam: dateParam,
                             startOfToday: startOfToday,
                             localTz: localTz
-                        )
+                        ))
                     }
                 }
             }
-            var merged: [Match] = []
-            for await chunk in group {
-                merged.append(contentsOf: chunk)
+            var all: [(League, [Match]?)] = []
+            for await result in group {
+                all.append(result)
             }
-            return merged
+            return all
         }
+        if results.allSatisfy({ $0.1 == nil }) { return nil }
+        let failedLeagues = Set(results.filter { $0.1 == nil }.map { $0.0 })
+        let collected = results.flatMap { $0.1 ?? [] }.filter { !failedLeagues.contains($0.league) }
+            + previous.filter { failedLeagues.contains($0.league) }
 
         var seen = Set<String>()
         let unique = collected.filter { seen.insert($0.id).inserted }
@@ -679,12 +699,12 @@ final class AppRepository {
         await withTaskGroup(of: (League, [StandingRow]).self) { group in
             for league in League.allCases {
                 group.addTask { [self] in
-                    let fetched = await self.fetchEspnStandings(league: league)
-                    return (league, fetched.isEmpty ? self.defaultStandings(for: league) : fetched)
+                    // Só o que a ESPN devolveu agora; quem chama mantém o que já tinha para as outras ligas.
+                    return (league, await self.fetchEspnStandings(league: league))
                 }
             }
             var result: [League: [StandingRow]] = [:]
-            for await (league, rows) in group {
+            for await (league, rows) in group where !rows.isEmpty {
                 result[league] = rows
             }
             return result
@@ -740,12 +760,12 @@ final class AppRepository {
         dateParam: String,
         startOfToday: Date,
         localTz: TimeZone
-    ) async -> [Match] {
+    ) async -> [Match]? {
         let url = "https://site.api.espn.com/apis/site/v2/sports/soccer/\(league.espnSlug)/scoreboard?dates=\(dateParam)"
         guard let data = await httpGetData(urlString: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let events = root["events"] as? [[String: Any]] else {
-            return []
+            return nil
         }
 
         var cal = Calendar(identifier: .gregorian)

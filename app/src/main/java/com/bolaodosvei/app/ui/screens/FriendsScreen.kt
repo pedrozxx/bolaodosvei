@@ -1,5 +1,6 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -51,7 +52,7 @@ fun FriendsScreen(
 
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    var codeInput by remember(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
+    var codeInput by rememberSaveable(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
 
     val ranked = remember(participants, matches) {
         participants.map { person ->

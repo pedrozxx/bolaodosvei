@@ -24,6 +24,9 @@ jobs:
       - name: Check server.js syntax
         run: node --check server/server.js
 
+      - name: Run server tests
+        run: node --test server/server.test.js
+
   android-build:
     name: Android Debug Build
     runs-on: ubuntu-latest
@@ -39,6 +42,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android unit tests
+        run: gradle testDebugUnitTest
 
       - name: Build Android Debug APK
         run: ./gradlew assembleDebug

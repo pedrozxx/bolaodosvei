@@ -1,5 +1,7 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -29,12 +31,15 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,12 +63,14 @@ fun MatchesAndPredictionsScreen(
     onRefresh: () -> Unit,
     onSavePrediction: (String, Int, Int) -> Unit,
     upcomingMatches: List<Match> = emptyList(),
-    onToggleJoker: (String) -> Unit = {}
+    onToggleJoker: (String) -> Unit = {},
+    espnOffline: Boolean = false,
+    standings: Map<League, List<StandingRow>> = emptyMap()
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
-    var selectedDayFilter by remember { mutableStateOf(MatchDayFilter.TODAY) }
+    var selectedDayFilter by rememberSaveable { mutableStateOf(MatchDayFilter.TODAY) }
 
     val dayMatches = remember(matches, upcomingMatches, selectedDayFilter) {
         when (selectedDayFilter) {
@@ -245,7 +252,9 @@ fun MatchesAndPredictionsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = if (selectedLeagueFilter == null) {
+                                            text = if (espnOffline) {
+                                                "Sem conexão com a ESPN"
+                                            } else if (selectedLeagueFilter == null) {
                                                 "Nenhum jogo programado para ${selectedDayFilter.label.lowercase()}"
                                             } else {
                                                 "Sem jogos na ${selectedLeagueFilter.displayName}"
@@ -290,8 +299,11 @@ fun MatchesAndPredictionsScreen(
                     key = { it.id },
                     contentType = { "match_card" }
                 ) { match ->
+                    val leagueTable = standings[match.league].orEmpty()
                     MatchPredictionCard(
                         match = match,
+                        homeStanding = leagueTable.rowFor(match.homeTeam),
+                        awayStanding = leagueTable.rowFor(match.awayTeam),
                         savedPrediction = userPredictions[match.id],
                         otherFriends = participants.filter { !it.isCurrentUser },
                         onSavePrediction = { h, a -> onSavePrediction(match.id, h, a) },
@@ -371,6 +383,8 @@ private fun LeagueCountPill(
 @Composable
 private fun MatchPredictionCard(
     match: Match,
+    homeStanding: StandingRow?,
+    awayStanding: StandingRow?,
     savedPrediction: Prediction?,
     otherFriends: List<FriendBolao>,
     onSavePrediction: (Int, Int) -> Unit,
@@ -381,13 +395,13 @@ private fun MatchPredictionCard(
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
-    var draftHome by remember(match.id, savedPrediction) {
+    var draftHome by rememberSaveable(match.id, savedPrediction) {
         mutableIntStateOf(savedPrediction?.homeScore ?: 1)
     }
-    var draftAway by remember(match.id, savedPrediction) {
+    var draftAway by rememberSaveable(match.id, savedPrediction) {
         mutableIntStateOf(savedPrediction?.awayScore ?: 1)
     }
-    var showFriends by remember(match.id) { mutableStateOf(false) }
+    var showFriends by rememberSaveable(match.id) { mutableStateOf(false) }
 
     val isLive = match.status == MatchStatus.LIVE || match.status == MatchStatus.HALFTIME
     val isLocked = match.status != MatchStatus.SCHEDULED
@@ -502,9 +516,9 @@ private fun MatchPredictionCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TeamColumn(team = match.homeTeam, modifier = Modifier.weight(1f))
+                        TeamColumn(team = match.homeTeam, standing = homeStanding, modifier = Modifier.weight(1f))
                         Spacer(modifier = Modifier.width(64.dp))
-                        TeamColumn(team = match.awayTeam, modifier = Modifier.weight(1f))
+                        TeamColumn(team = match.awayTeam, standing = awayStanding, modifier = Modifier.weight(1f))
                     }
 
                     // Centered Overlapping Circular VS / Live Score Connector Badge
@@ -593,7 +607,7 @@ private fun MatchPredictionCard(
                             ),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable {
+                                .toggleable(value = isJoker, role = Role.Switch) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleJoker()
                                 }
@@ -605,7 +619,7 @@ private fun MatchPredictionCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Star,
-                                    contentDescription = "Coringa 2x",
+                                    contentDescription = null,
                                     tint = if (isJoker) GoldAccent else activeTheme.textSecondaryColor,
                                     modifier = Modifier.size(11.dp)
                                 )
@@ -883,7 +897,7 @@ private fun MatchPredictionCard(
 }
 
 @Composable
-private fun TeamColumn(team: TeamInfo, modifier: Modifier = Modifier) {
+private fun TeamColumn(team: TeamInfo, standing: StandingRow?, modifier: Modifier = Modifier) {
     val activeTheme = LocalBolaoTheme.current
     Column(
         modifier = modifier,
@@ -906,6 +920,20 @@ private fun TeamColumn(team: TeamInfo, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (standing != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${standing.position}º · ${standing.points} pts",
+                color = activeTheme.textSecondaryColor,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.semantics {
+                    contentDescription = "${standing.position}º lugar, ${standing.points} pontos"
+                }
+            )
+        }
     }
 }
 

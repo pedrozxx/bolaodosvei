@@ -22,8 +22,12 @@ import java.util.Locale
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
+    /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
+    val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
     val standings: Map<League, List<StandingRow>> = emptyMap(),
+    /** Ligas cuja classificação veio da ESPN nesta sessão; as outras ainda mostram a tabela de exemplo. */
+    val liveStandingLeagues: Set<League> = emptySet(),
     val userPredictions: Map<String, Prediction> = emptyMap(),
     val participants: List<FriendBolao> = emptyList(),
     val roomState: RoomState = RoomState(),
@@ -128,7 +132,19 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRefreshing = true) }
             try {
                 val previousMatches = _uiState.value.matches.associateBy { it.id }
-                val allSchedule = repository.fetchScheduleMatches()
+                val allSchedule = repository.fetchScheduleMatches(previous = _uiState.value.upcomingMatches)
+                if (allSchedule == null) {
+                    // Falha não é "sem jogos": mantém os últimos placares na tela e avisa uma vez por queda.
+                    if (!_uiState.value.espnOffline) {
+                        showBanner(
+                            if (_uiState.value.matches.isEmpty()) "Sem conexão com a ESPN: não deu para carregar os jogos"
+                            else "Sem conexão com a ESPN: mostrando os últimos placares"
+                        )
+                    }
+                    _uiState.update { it.copy(espnOffline = true) }
+                    syncRoomNow()
+                    return@launch
+                }
                 val fetchedMatches = allSchedule.filter {
                     it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME
                 }
@@ -155,9 +171,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         matches = fetchedMatches,
                         upcomingMatches = allSchedule,
-                        standings = fetchedStandings,
+                        standings = state.standings + fetchedStandings,
+                        liveStandingLeagues = state.liveStandingLeagues + fetchedStandings.keys,
                         isRefreshing = false,
                         lastUpdated = currentTimeString(),
+                        espnOffline = false,
                         shopState = updatedShop,
                         dailyChallenges = computeDailyChallenges(state.currentUser?.id, fetchedMatches, state.userPredictions),
                         userStats = computeUserStats(allSchedule, state.userPredictions)
@@ -524,7 +542,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val todayPredCount = predictions.keys.count { it in todayIds }
         val sentChat = userId != null && repository.hasSentChatToday(userId)
         val hitToday = todayMatches.count { m ->
-            m.status != MatchStatus.SCHEDULED && calculatePredictionPoints(m, predictions[m.id]) >= 5
+            creditablePredictionPoints(m, predictions[m.id]) >= 5
         }
         return listOf(
             DailyChallenge(
@@ -548,7 +566,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             DailyChallenge(
                 id = "hit_1_result",
                 title = "Acerte 1 resultado ou cravada",
-                description = "Pontue em qualquer partida de hoje.",
+                description = "Pontue em uma partida encerrada hoje.",
                 rewardPoints = 15,
                 progress = if (hitToday > 0) 1 else 0,
                 target = 1,

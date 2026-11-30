@@ -22,13 +22,14 @@ Antes de abrir o PR, execute os checks correspondentes às áreas que você alte
 
 - **Android** (requer JDK 17 e Android SDK 36; o Gradle 8.13 vem pelo wrapper):
   ```bash
-  ./gradlew assembleDebug
+  gradle testDebugUnitTest assembleDebug
   ```
-  *(No Windows: `.\gradlew.bat assembleDebug`)*
+  *(No Windows: `& "C:\Gradle\gradle-8.13\bin\gradle.bat" testDebugUnitTest assembleDebug`)*
 
 - **Servidor Node.js** (requer Node.js >= 18):
   ```bash
   node --check server/server.js
+  node --test server/server.test.js
   ```
 
 - **iOS** (em macOS com XcodeGen):
