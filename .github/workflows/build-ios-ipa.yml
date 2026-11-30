@@ -5,7 +5,19 @@ on:
     paths:
       - "ios/**"
       - ".github/workflows/build-ios-ipa.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios-ipa.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  # Em PR, um push novo cancela o build antigo; na main todo commit gera o seu IPA.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-ipa:
