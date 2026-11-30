@@ -7,6 +7,7 @@ local.properties
 *.ipa
 server/salas_db.json
 server/salas_db.json.tmp
+server/salas_db.json.corrompido-*
 ios/BolaoDosVei/build/
 ios/BolaoDosVei/*.xcodeproj/
 ios/BolaoDosVei/*.ipa

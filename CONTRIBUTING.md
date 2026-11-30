@@ -29,6 +29,7 @@ Antes de abrir o PR, execute os checks correspondentes às áreas que você alte
 - **Servidor Node.js** (requer Node.js >= 18):
   ```bash
   node --check server/server.js
+  node --test server/server.test.js
   ```
 
 - **iOS** (em macOS com XcodeGen):

@@ -24,6 +24,9 @@ jobs:
       - name: Check server.js syntax
         run: node --check server/server.js
 
+      - name: Run server tests
+        run: node --test server/server.test.js
+
   android-build:
     name: Android Debug Build
     runs-on: ubuntu-latest

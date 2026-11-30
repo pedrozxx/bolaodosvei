@@ -14,17 +14,29 @@ function isReservedKey(key) {
 }
 
 function loadDb() {
+  if (!fs.existsSync(DATA_FILE)) return { salas: {} };
   try {
-    if (fs.existsSync(DATA_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-      if (parsed && typeof parsed === "object" && parsed.salas && typeof parsed.salas === "object") {
-        return parsed;
-      }
+    const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    if (parsed && typeof parsed === "object" && parsed.salas && typeof parsed.salas === "object") {
+      return parsed;
     }
+    console.error("Erro ao ler banco: formato inesperado");
   } catch (e) {
     console.error("Erro ao ler banco:", e.message);
   }
+  // Guarda o arquivo ruim: sem isso, a próxima escrita grava o banco vazio por cima dele.
+  const backupFile = `${DATA_FILE}.corrompido-${Date.now()}`;
+  fs.renameSync(DATA_FILE, backupFile);
+  console.error(`Banco original guardado em ${backupFile}; seguindo com banco vazio.`);
   return { salas: {} };
+}
+
+function roomEntryFor(room) {
+  const entry = Object.prototype.hasOwnProperty.call(db.salas, room) ? db.salas[room] : null;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    db.salas[room] = { participantes: {}, chat: [] };
+  }
+  return db.salas[room];
 }
 
 let saveQueue = Promise.resolve();
@@ -101,7 +113,7 @@ function readJsonBody(req, res) {
 
 const db = loadDb();
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -154,13 +166,11 @@ const server = http.createServer(async (req, res) => {
     const payload = await readJsonBody(req, res);
     if (!payload) return;
 
-    if (!Object.prototype.hasOwnProperty.call(db.salas, room)) {
-      db.salas[room] = { participantes: {}, chat: [] };
+    const roomEntry = roomEntryFor(room);
+    if (!roomEntry.participantes || typeof roomEntry.participantes !== "object") {
+      roomEntry.participantes = {};
     }
-    if (!db.salas[room].participantes || typeof db.salas[room].participantes !== "object") {
-      db.salas[room].participantes = {};
-    }
-    db.salas[room].participantes[userId] = payload;
+    roomEntry.participantes[userId] = payload;
 
     try {
       await saveDb(db);
@@ -232,15 +242,13 @@ const server = http.createServer(async (req, res) => {
         : Date.now(),
     };
 
-    if (!Object.prototype.hasOwnProperty.call(db.salas, room)) {
-      db.salas[room] = { participantes: {}, chat: [] };
+    const roomEntry = roomEntryFor(room);
+    if (!Array.isArray(roomEntry.chat)) {
+      roomEntry.chat = [];
     }
-    if (!Array.isArray(db.salas[room].chat)) {
-      db.salas[room].chat = [];
-    }
-    db.salas[room].chat.push(message);
-    if (db.salas[room].chat.length > MAX_CHAT_MESSAGES) {
-      db.salas[room].chat = db.salas[room].chat.slice(-MAX_CHAT_MESSAGES);
+    roomEntry.chat.push(message);
+    if (roomEntry.chat.length > MAX_CHAT_MESSAGES) {
+      roomEntry.chat = roomEntry.chat.slice(-MAX_CHAT_MESSAGES);
     }
 
     try {
@@ -253,12 +261,27 @@ const server = http.createServer(async (req, res) => {
     }
 
     res.writeHead(200);
-    res.end(JSON.stringify({ ok: true, count: db.salas[room].chat.length }));
+    res.end(JSON.stringify({ ok: true, count: roomEntry.chat.length }));
     return;
   }
 
   res.writeHead(404);
   res.end(JSON.stringify({ error: "Rota não encontrada" }));
+}
+
+const server = http.createServer(async (req, res) => {
+  // Rede de segurança: um erro inesperado vira 500 nesta requisição em vez de derrubar o processo.
+  try {
+    await handleRequest(req, res);
+  } catch (err) {
+    console.error("Erro inesperado:", err);
+    if (!res.headersSent) {
+      res.writeHead(500);
+      res.end(JSON.stringify({ error: "Erro interno" }));
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
 server.listen(PORT, () => {
