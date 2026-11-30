@@ -126,6 +126,14 @@ enum MatchDayFilter: String, CaseIterable, Identifiable {
     var label: String { rawValue }
 }
 
+extension Array where Element == StandingRow {
+    /// Linha de um time do jogo na classificação, pelo nome (placar e tabela usam o mesmo shortDisplayName da ESPN).
+    /// Sem casar pela sigla: em copa com grupos, a sigla de outro clube mostraria a posição errada.
+    func row(for team: TeamInfo) -> StandingRow? {
+        first { $0.teamName.caseInsensitiveCompare(team.name) == .orderedSame }
+    }
+}
+
 struct TeamInfo: Codable, Hashable {
     let name: String
     let shortName: String

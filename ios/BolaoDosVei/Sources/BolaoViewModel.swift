@@ -13,6 +13,8 @@ final class BolaoViewModel: ObservableObject {
     @Published var matches: [Match] = []
     @Published var upcomingMatches: [Match] = []
     @Published var standingsByLeague: [League: [StandingRow]] = [:]
+    /// Ligas cuja classificação veio da ESPN nesta sessão; as outras ainda mostram a tabela de exemplo.
+    @Published var liveStandingLeagues: Set<League> = []
     @Published var selectedLeague: League? = nil
     @Published var selectedStandingsLeague: League = .brasileirao
     @Published var selectedDayFilter: MatchDayFilter = .today
@@ -194,6 +196,7 @@ final class BolaoViewModel: ObservableObject {
             matches = todayOnly.isEmpty ? schedule : todayOnly
         }
         standingsByLeague.merge(standings) { _, fresh in fresh }
+        liveStandingLeagues.formUnion(standings.keys)
 
         if let user = currentUser {
             shopState = repository.creditMatchPoints(userId: user.id, matches: upcomingMatches, predictions: predictions)

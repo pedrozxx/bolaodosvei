@@ -26,6 +26,8 @@ data class BolaoUiState(
     val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
     val standings: Map<League, List<StandingRow>> = emptyMap(),
+    /** Ligas cuja classificação veio da ESPN nesta sessão; as outras ainda mostram a tabela de exemplo. */
+    val liveStandingLeagues: Set<League> = emptySet(),
     val userPredictions: Map<String, Prediction> = emptyMap(),
     val participants: List<FriendBolao> = emptyList(),
     val roomState: RoomState = RoomState(),
@@ -170,6 +172,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         matches = fetchedMatches,
                         upcomingMatches = allSchedule,
                         standings = state.standings + fetchedStandings,
+                        liveStandingLeagues = state.liveStandingLeagues + fetchedStandings.keys,
                         isRefreshing = false,
                         lastUpdated = currentTimeString(),
                         espnOffline = false,

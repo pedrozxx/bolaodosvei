@@ -35,6 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,7 +61,8 @@ fun MatchesAndPredictionsScreen(
     onSavePrediction: (String, Int, Int) -> Unit,
     upcomingMatches: List<Match> = emptyList(),
     onToggleJoker: (String) -> Unit = {},
-    espnOffline: Boolean = false
+    espnOffline: Boolean = false,
+    standings: Map<League, List<StandingRow>> = emptyMap()
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
@@ -293,8 +296,11 @@ fun MatchesAndPredictionsScreen(
                     key = { it.id },
                     contentType = { "match_card" }
                 ) { match ->
+                    val leagueTable = standings[match.league].orEmpty()
                     MatchPredictionCard(
                         match = match,
+                        homeStanding = leagueTable.rowFor(match.homeTeam),
+                        awayStanding = leagueTable.rowFor(match.awayTeam),
                         savedPrediction = userPredictions[match.id],
                         otherFriends = participants.filter { !it.isCurrentUser },
                         onSavePrediction = { h, a -> onSavePrediction(match.id, h, a) },
@@ -374,6 +380,8 @@ private fun LeagueCountPill(
 @Composable
 private fun MatchPredictionCard(
     match: Match,
+    homeStanding: StandingRow?,
+    awayStanding: StandingRow?,
     savedPrediction: Prediction?,
     otherFriends: List<FriendBolao>,
     onSavePrediction: (Int, Int) -> Unit,
@@ -505,9 +513,9 @@ private fun MatchPredictionCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TeamColumn(team = match.homeTeam, modifier = Modifier.weight(1f))
+                        TeamColumn(team = match.homeTeam, standing = homeStanding, modifier = Modifier.weight(1f))
                         Spacer(modifier = Modifier.width(64.dp))
-                        TeamColumn(team = match.awayTeam, modifier = Modifier.weight(1f))
+                        TeamColumn(team = match.awayTeam, standing = awayStanding, modifier = Modifier.weight(1f))
                     }
 
                     // Centered Overlapping Circular VS / Live Score Connector Badge
@@ -886,7 +894,7 @@ private fun MatchPredictionCard(
 }
 
 @Composable
-private fun TeamColumn(team: TeamInfo, modifier: Modifier = Modifier) {
+private fun TeamColumn(team: TeamInfo, standing: StandingRow?, modifier: Modifier = Modifier) {
     val activeTheme = LocalBolaoTheme.current
     Column(
         modifier = modifier,
@@ -909,6 +917,20 @@ private fun TeamColumn(team: TeamInfo, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (standing != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${standing.position}º · ${standing.points} pts",
+                color = activeTheme.textSecondaryColor,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.semantics {
+                    contentDescription = "${standing.position}º lugar, ${standing.points} pontos"
+                }
+            )
+        }
     }
 }
 

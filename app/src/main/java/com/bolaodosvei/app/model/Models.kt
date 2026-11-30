@@ -128,6 +128,11 @@ data class StandingRow(
     val goalDifference: Int get() = goalsFor - goalsAgainst
 }
 
+/** Linha de um time do jogo na classificação, pelo nome (placar e tabela usam o mesmo shortDisplayName da ESPN).
+ *  Sem casar pela sigla: em copa com grupos, a sigla de outro clube mostraria a posição errada. */
+fun List<StandingRow>.rowFor(team: TeamInfo): StandingRow? =
+    firstOrNull { it.teamName.equals(team.name, ignoreCase = true) }
+
 data class Prediction(
     val matchId: String,
     val homeScore: Int,
