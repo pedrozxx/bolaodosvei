@@ -212,6 +212,7 @@ final class BolaoViewModel: ObservableObject {
             let todayOnly = schedule.filter { $0.dayOffset == 0 || $0.isLiveNow }
             matches = todayOnly.isEmpty ? schedule : todayOnly
         }
+        }
         standingsByLeague.merge(standings) { _, fresh in fresh }
         liveStandingLeagues.formUnion(standings.keys)
 
