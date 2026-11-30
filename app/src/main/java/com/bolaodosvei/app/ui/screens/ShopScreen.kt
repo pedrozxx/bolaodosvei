@@ -415,7 +415,7 @@ private fun LiveProfileStudioStage(
                                     Text(
                                         text = effectiveTitle.badgeText,
                                         color = if (activeTheme.isLightTheme && titleColor.luminance() > 0.6f) {
-                                            Color(0xFFB45309)
+                                            GoldAccent
                                         } else {
                                             titleColor
                                         },
@@ -475,7 +475,7 @@ private fun LiveProfileStudioStage(
                                     Text(
                                         text = "PRÉVIA",
                                         color = if (activeTheme.isLightTheme && previewAccent.luminance() > 0.6f) {
-                                            Color(0xFFB45309)
+                                            GoldAccent
                                         } else {
                                             previewAccent
                                         },
@@ -667,7 +667,7 @@ private fun BentoShopItemCard(
     val activeTheme = LocalBolaoTheme.current
     val itemAccent = Color(item.accentHex)
     val readableAccent = if (activeTheme.isLightTheme && itemAccent.luminance() > 0.6f) {
-        Color(0xFFB45309)
+        GoldAccent
     } else {
         itemAccent
     }
