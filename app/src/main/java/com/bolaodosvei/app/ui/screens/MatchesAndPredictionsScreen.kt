@@ -64,7 +64,7 @@ fun MatchesAndPredictionsScreen(
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
-    var selectedDayFilter by remember { mutableStateOf(MatchDayFilter.TODAY) }
+    var selectedDayFilter by rememberSaveable { mutableStateOf(MatchDayFilter.TODAY) }
 
     val dayMatches = remember(matches, upcomingMatches, selectedDayFilter) {
         when (selectedDayFilter) {

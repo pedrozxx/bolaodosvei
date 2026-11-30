@@ -66,7 +66,7 @@ fun SettingsScreen(
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
-    var currentTab by remember { mutableStateOf(SettingsTab.THEMES) }
+    var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
@@ -184,8 +184,8 @@ private fun ThemesPickerSection(
     onSelectTheme: (AppThemePreset) -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    var filter by remember { mutableStateOf(ThemeFilter.BRASILEIRAO) }
-    var searchQuery by remember { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(ThemeFilter.BRASILEIRAO) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val filteredThemes = remember(filter, searchQuery) {
         val base = when (filter) {

@@ -1,5 +1,6 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +56,7 @@ fun ProfileAndNotificationsScreen(
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
     val context = LocalContext.current
-    var roomCodeInput by remember(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
+    var roomCodeInput by rememberSaveable(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
