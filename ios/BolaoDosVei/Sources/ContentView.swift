@@ -343,6 +343,17 @@ private struct BolaoMatchesView: View {
         filteredMatches.filter { $0.status == .scheduled && viewModel.predictions[$0.id] == nil }.count
     }
 
+    private func standingRow(for team: TeamInfo, in match: Match) -> StandingRow? {
+        guard match.league.isRoundRobin,
+              viewModel.liveStandingLeagues.contains(match.league)
+        else {
+            return nil
+        }
+
+        let table = viewModel.standingsByLeague[match.league] ?? []
+        return table.row(for: team)
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
@@ -412,12 +423,10 @@ private struct BolaoMatchesView: View {
                     .overlay(RoundedRectangle(cornerRadius: 18).stroke(ObsidianTheme.border, lineWidth: 1))
                 } else {
                     ForEach(filteredMatches) { match in
-                        let table = match.league.isRoundRobin && viewModel.liveStandingLeagues.contains(match.league)
-                            ? (viewModel.standingsByLeague[match.league] ?? []) : []
                         MatchBentoCard(
                             match: match,
-                            homeStanding: table.row(for: match.homeTeam),
-                            awayStanding: table.row(for: match.awayTeam),
+                            homeStanding: standingRow(for: match.homeTeam, in: match),
+                            awayStanding: standingRow(for: match.awayTeam, in: match),
                             savedPrediction: viewModel.predictions[match.id],
                             onSave: { h, a in
                                 viewModel.savePrediction(matchId: match.id, homeScore: h, awayScore: a)
@@ -996,148 +1005,167 @@ private struct ShopAndChallengesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 16) {
-                // Live Profile Preview
-                if let user = viewModel.currentUser {
-                    HStack(spacing: 14) {
-                        UserAvatarView(
-                            name: user.name,
-                            colorHex: user.avatarColorHex,
-                            photoPath: user.avatarImagePath,
-                            frameId: viewModel.shopState.equippedFrameId,
-                            size: 54
-                        )
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(user.name)
-                                    .font(.headline)
-                                    .foregroundColor(ObsidianTheme.textPrimary)
-                                if let title = ShopCatalog.findById(viewModel.shopState.equippedTitleId)?.badgeText {
-                                    Text(title)
-                                        .font(.caption2.bold())
-                                        .foregroundColor(.black)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(ObsidianTheme.gold, in: Capsule())
-                                }
-                            }
-                            Text("Saldo: \(viewModel.shopState.availablePoints) pts")
-                                .font(.subheadline.bold())
-                                .foregroundColor(ObsidianTheme.emerald)
-                        }
-                        Spacer()
-                    }
-                    .padding(16)
-                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
-                }
-
-                // Daily Challenges
-                if !viewModel.dailyChallenges.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Desafios Diários")
-                            .font(.headline)
-                            .foregroundColor(ObsidianTheme.textPrimary)
-
-                        ForEach(viewModel.dailyChallenges) { challenge in
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(challenge.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(ObsidianTheme.textPrimary)
-                                    ProgressView(value: Double(challenge.progress), total: Double(challenge.target))
-                                        .tint(ObsidianTheme.emerald)
-                                    Text("\(challenge.progress)/\(challenge.target) • +\(challenge.rewardPoints) pts")
-                                        .font(.caption2)
-                                        .foregroundColor(ObsidianTheme.textSecondary)
-                                }
-
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    viewModel.claimDailyChallenge(challenge.id)
-                                } label: {
-                                    Text(challenge.claimed ? "Resgatado ✓" : "Resgatar")
-                                        .font(.caption.bold())
-                                        .foregroundColor(challenge.isCompleted && !challenge.claimed ? .black : ObsidianTheme.textSecondary)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            challenge.isCompleted && !challenge.claimed ? ObsidianTheme.emerald : ObsidianTheme.surface,
-                                            in: Capsule()
-                                        )
-                                }
-                                .disabled(!challenge.isCompleted || challenge.claimed)
-                            }
-                            .padding(12)
-                            .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-                        }
-                    }
-                    .padding(16)
-                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
-                }
-
-                // Catalog Items
-                ForEach(ShopCategory.allCases, id: \.self) { category in
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(category.label)
-                            .font(.headline)
-                            .foregroundColor(ObsidianTheme.textPrimary)
-
-                        ForEach(ShopCatalog.items.filter { $0.category == category }) { item in
-                            let owned = viewModel.shopState.ownedItemIds.contains(item.id)
-                            let equipped = viewModel.shopState.equippedFrameId == item.id ||
-                                viewModel.shopState.equippedTitleId == item.id ||
-                                viewModel.shopState.equippedFlairId == item.id
-
-                            HStack(spacing: 12) {
-                                Text(item.badgeText)
-                                    .font(.caption2.bold())
-                                    .foregroundColor(.black)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
-                                    .background(Color(argbHex: item.accentHex), in: Capsule())
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(ObsidianTheme.textPrimary)
-                                    Text(item.description)
-                                        .font(.caption2)
-                                        .foregroundColor(ObsidianTheme.textSecondary)
-                                }
-
-                                Spacer()
-
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    if owned {
-                                        viewModel.equipShopItem(item)
-                                    } else {
-                                        viewModel.purchaseShopItem(item)
-                                    }
-                                } label: {
-                                    Text(equipped ? "Equipado ✓" : (owned ? "Equipar" : "\(item.price) pts"))
-                                        .font(.caption.bold())
-                                        .foregroundColor(equipped ? ObsidianTheme.textSecondary : .black)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            equipped ? ObsidianTheme.surfaceElevated : ObsidianTheme.emerald,
-                                            in: Capsule()
-                                        )
-                                }
-                                .disabled(equipped)
-                            }
-                            .padding(12)
-                            .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(ObsidianTheme.border, lineWidth: 1))
-                        }
-                    }
-                }
+                ShopProfilePreview()
+                DailyChallengesSection()
+                ShopCatalogSection()
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 96)
+        }
+    }
+}
+
+private struct ShopProfilePreview: View {
+    @EnvironmentObject private var viewModel: BolaoViewModel
+
+    var body: some View {
+        if let user = viewModel.currentUser {
+            HStack(spacing: 14) {
+                UserAvatarView(
+                    name: user.name,
+                    colorHex: user.avatarColorHex,
+                    photoPath: user.avatarImagePath,
+                    frameId: viewModel.shopState.equippedFrameId,
+                    size: 54
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(user.name)
+                            .font(.headline)
+                            .foregroundColor(ObsidianTheme.textPrimary)
+                        if let title = ShopCatalog.findById(viewModel.shopState.equippedTitleId)?.badgeText {
+                            Text(title)
+                                .font(.caption2.bold())
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(ObsidianTheme.gold, in: Capsule())
+                        }
+                    }
+                    Text("Saldo: \(viewModel.shopState.availablePoints) pts")
+                        .font(.subheadline.bold())
+                        .foregroundColor(ObsidianTheme.emerald)
+                }
+                Spacer()
+            }
+            .padding(16)
+            .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+        }
+    }
+}
+
+private struct DailyChallengesSection: View {
+    @EnvironmentObject private var viewModel: BolaoViewModel
+
+    var body: some View {
+        if !viewModel.dailyChallenges.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Desafios Diários")
+                    .font(.headline)
+                    .foregroundColor(ObsidianTheme.textPrimary)
+
+                ForEach(viewModel.dailyChallenges) { challenge in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(challenge.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(ObsidianTheme.textPrimary)
+                            ProgressView(value: Double(challenge.progress), total: Double(challenge.target))
+                                .tint(ObsidianTheme.emerald)
+                            Text("\(challenge.progress)/\(challenge.target) • +\(challenge.rewardPoints) pts")
+                                .font(.caption2)
+                                .foregroundColor(ObsidianTheme.textSecondary)
+                        }
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            viewModel.claimDailyChallenge(challenge.id)
+                        } label: {
+                            Text(challenge.claimed ? "Resgatado ✓" : "Resgatar")
+                                .font(.caption.bold())
+                                .foregroundColor(challenge.isCompleted && !challenge.claimed ? .black : ObsidianTheme.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(
+                                    challenge.isCompleted && !challenge.claimed ? ObsidianTheme.emerald : ObsidianTheme.surface,
+                                    in: Capsule()
+                                )
+                        }
+                        .disabled(!challenge.isCompleted || challenge.claimed)
+                    }
+                    .padding(12)
+                    .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .padding(16)
+            .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+        }
+    }
+}
+
+private struct ShopCatalogSection: View {
+    @EnvironmentObject private var viewModel: BolaoViewModel
+
+    var body: some View {
+        ForEach(ShopCategory.allCases, id: \.self) { category in
+            VStack(alignment: .leading, spacing: 10) {
+                Text(category.label)
+                    .font(.headline)
+                    .foregroundColor(ObsidianTheme.textPrimary)
+
+                ForEach(ShopCatalog.items.filter { $0.category == category }) { item in
+                    let owned = viewModel.shopState.ownedItemIds.contains(item.id)
+                    let equipped = viewModel.shopState.equippedFrameId == item.id ||
+                        viewModel.shopState.equippedTitleId == item.id ||
+                        viewModel.shopState.equippedFlairId == item.id
+
+                    HStack(spacing: 12) {
+                        Text(item.badgeText)
+                            .font(.caption2.bold())
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color(argbHex: item.accentHex), in: Capsule())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(ObsidianTheme.textPrimary)
+                            Text(item.description)
+                                .font(.caption2)
+                                .foregroundColor(ObsidianTheme.textSecondary)
+                        }
+
+                        Spacer()
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            if owned {
+                                viewModel.equipShopItem(item)
+                            } else {
+                                viewModel.purchaseShopItem(item)
+                            }
+                        } label: {
+                            Text(equipped ? "Equipado ✓" : (owned ? "Equipar" : "\(item.price) pts"))
+                                .font(.caption.bold())
+                                .foregroundColor(equipped ? ObsidianTheme.textSecondary : .black)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(
+                                    equipped ? ObsidianTheme.surfaceElevated : ObsidianTheme.emerald,
+                                    in: Capsule()
+                                )
+                        }
+                        .disabled(equipped)
+                    }
+                    .padding(12)
+                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(ObsidianTheme.border, lineWidth: 1))
+                }
+            }
         }
     }
 }
@@ -1148,6 +1176,12 @@ private struct GroupAndProfileView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var roomInput = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
+
+    private var sortedFriends: [FriendBolao] {
+        viewModel.friends.sorted {
+            viewModel.totalPoints(for: $0.predictions) > viewModel.totalPoints(for: $1.predictions)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -1305,11 +1339,7 @@ private struct GroupAndProfileView: View {
                         .font(.headline)
                         .foregroundColor(ObsidianTheme.textPrimary)
 
-                    let sorted = viewModel.friends.sorted {
-                        viewModel.totalPoints(for: $0.predictions) > viewModel.totalPoints(for: $1.predictions)
-                    }
-
-                    ForEach(Array(sorted.enumerated()), id: \.element.id) { index, friend in
+                    ForEach(Array(sortedFriends.enumerated()), id: \.element.id) { index, friend in
                         HStack(spacing: 12) {
                             Text("#\(index + 1)")
                                 .font(.caption.bold().monospacedDigit())
