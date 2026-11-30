@@ -20,11 +20,11 @@ Obrigado pelo interesse em contribuir com o **Bolão dos Véi**! Este guia expli
 
 Antes de abrir o PR, execute os checks correspondentes às áreas que você alterou:
 
-- **Android** (requer JDK 17 e Gradle 8.13):
+- **Android** (requer JDK 17 e Android SDK 36; o Gradle 8.13 vem pelo wrapper):
   ```bash
-  gradle assembleDebug
+  ./gradlew assembleDebug
   ```
-  *(No Windows: `& "C:\Gradle\gradle-8.13\bin\gradle.bat" assembleDebug`)*
+  *(No Windows: `.\gradlew.bat assembleDebug`)*
 
 - **Servidor Node.js** (requer Node.js >= 18):
   ```bash
