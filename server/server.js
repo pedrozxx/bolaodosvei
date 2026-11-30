@@ -13,27 +13,28 @@ function isReservedKey(key) {
   return RESERVED_KEYS.has(key) || RESERVED_KEYS.has(key.toLowerCase());
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function loadDb() {
   if (!fs.existsSync(DATA_FILE)) return { salas: {} };
   try {
     const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-    if (parsed && typeof parsed === "object" && parsed.salas && typeof parsed.salas === "object") {
-      return parsed;
-    }
-    console.error("Erro ao ler banco: formato inesperado");
+    if (isPlainObject(parsed) && isPlainObject(parsed.salas)) return parsed;
+    throw new Error("formato inesperado (falta o objeto \"salas\")");
   } catch (e) {
-    console.error("Erro ao ler banco:", e.message);
+    // Não sobe com banco vazio: a primeira escrita gravaria o vazio por cima do arquivo, e os apps
+    // tratariam "sala vazia" como verdade e apagariam o chat guardado no aparelho.
+    console.error(`Não foi possível ler ${DATA_FILE}: ${e.message}`);
+    console.error("Nada foi alterado. Corrija ou mova o arquivo e inicie o servidor de novo.");
+    process.exit(1);
   }
-  // Guarda o arquivo ruim: sem isso, a próxima escrita grava o banco vazio por cima dele.
-  const backupFile = `${DATA_FILE}.corrompido-${Date.now()}`;
-  fs.renameSync(DATA_FILE, backupFile);
-  console.error(`Banco original guardado em ${backupFile}; seguindo com banco vazio.`);
-  return { salas: {} };
 }
 
 function roomEntryFor(room) {
   const entry = Object.prototype.hasOwnProperty.call(db.salas, room) ? db.salas[room] : null;
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+  if (!isPlainObject(entry)) {
     db.salas[room] = { participantes: {}, chat: [] };
   }
   return db.salas[room];
@@ -167,7 +168,7 @@ async function handleRequest(req, res) {
     if (!payload) return;
 
     const roomEntry = roomEntryFor(room);
-    if (!roomEntry.participantes || typeof roomEntry.participantes !== "object") {
+    if (!isPlainObject(roomEntry.participantes)) {
       roomEntry.participantes = {};
     }
     roomEntry.participantes[userId] = payload;

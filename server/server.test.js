@@ -30,9 +30,12 @@ async function startServer(t, dbContent) {
     proc.kill();
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  let stderr = "";
+  proc.stderr.on("data", (chunk) => (stderr += chunk));
   await new Promise((resolve, reject) => {
-    proc.stdout.on("data", (chunk) => String(chunk).includes("rodando") && resolve());
-    proc.on("exit", (code) => reject(new Error(`servidor saiu com código ${code}`)));
+    const timer = setTimeout(() => reject(new Error(`servidor não subiu em 10 s: ${stderr}`)), 10_000);
+    proc.stdout.on("data", (chunk) => String(chunk).includes("rodando") && (clearTimeout(timer), resolve()));
+    proc.on("exit", (code) => (clearTimeout(timer), reject(new Error(`servidor saiu com código ${code}: ${stderr}`))));
   });
   return { dir, base: `http://127.0.0.1:${port}` };
 }
@@ -52,17 +55,34 @@ test("sala com valor inválido no banco não derruba o servidor", async (t) => {
   assert.equal(health.status, 200, "o processo continua de pé");
 });
 
-test("banco corrompido é guardado em vez de ser sobrescrito", async (t) => {
-  const corrompido = '{"salas": {"VEI-AB12": {"participantes": {"u1": ';
-  const { dir, base } = await startServer(t, corrompido);
+test("banco ilegível: o servidor não sobe e não mexe no arquivo", async (t) => {
+  for (const ruim of ['{"salas": {"VEI-AB12": {"participantes": {"u1": ', '{"salas": []}']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bolao-db-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(dir, "salas_db.json"), ruim);
+    fs.copyFileSync(path.join(__dirname, "server.js"), path.join(dir, "server.js"));
+    const proc = spawn(process.execPath, [path.join(dir, "server.js")], {
+      env: { ...process.env, PORT: String(await freePort()) },
+      stdio: "ignore",
+    });
+    const code = await new Promise((resolve) => {
+      const timer = setTimeout(() => (proc.kill(), resolve("ainda rodando após 10 s")), 10_000);
+      proc.on("exit", (c) => (clearTimeout(timer), resolve(c)));
+    });
+    assert.equal(code, 1, `recusa subir com ${ruim}`);
+    assert.equal(fs.readFileSync(path.join(dir, "salas_db.json"), "utf8"), ruim, "arquivo intacto");
+  }
+});
 
-  const put = await fetch(`${base}/salas/VEI-ZZ99/participantes/u2`, {
+test("participantes em formato de lista no banco: o palpite é gravado", async (t) => {
+  const { dir, base } = await startServer(t, JSON.stringify({ salas: { "VEI-AB12": { participantes: [], chat: [] } } }));
+
+  const put = await fetch(`${base}/salas/VEI-AB12/participantes/u1`, {
     method: "PUT",
     body: JSON.stringify(participante),
   });
   assert.equal(put.status, 200);
 
-  const copias = fs.readdirSync(dir).filter((f) => f.startsWith("salas_db.json.corrompido-"));
-  assert.equal(copias.length, 1, "uma cópia do arquivo ruim foi guardada");
-  assert.equal(fs.readFileSync(path.join(dir, copias[0]), "utf8"), corrompido);
+  const salvo = JSON.parse(fs.readFileSync(path.join(dir, "salas_db.json"), "utf8"));
+  assert.deepEqual(salvo.salas["VEI-AB12"].participantes.u1, participante);
 });
