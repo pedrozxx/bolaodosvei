@@ -71,7 +71,13 @@ enum class League(
         espnSlug = "conmebol.sudamericana",
         badgeTag = "SUL",
         accentColorHex = 0xFF06B6D4
-    )
+    );
+
+    /**
+     * Pontos corridos: uma tabela só, que vale a temporada inteira. Copa tem grupos e mata-mata,
+     * e a ESPN devolve a fase de grupos até na final: posição de lá no card do palpite engana.
+     */
+    val isRoundRobin: Boolean get() = this == BRASILEIRAO || this == PREMIER_LEAGUE || this == LA_LIGA
 }
 
 enum class MatchStatus {
@@ -127,6 +133,11 @@ data class StandingRow(
 ) {
     val goalDifference: Int get() = goalsFor - goalsAgainst
 }
+
+/** Linha de um time do jogo na classificação, pelo nome (placar e tabela usam o mesmo shortDisplayName da ESPN).
+ *  Sem casar pela sigla: em copa com grupos, a sigla de outro clube mostraria a posição errada. */
+fun List<StandingRow>.rowFor(team: TeamInfo): StandingRow? =
+    firstOrNull { it.teamName.equals(team.name, ignoreCase = true) }
 
 data class Prediction(
     val matchId: String,
@@ -312,6 +323,12 @@ data class ChatMessage(
     val timestampMillis: Long,
     val isCurrentUser: Boolean = false
 )
+
+/** Últimas 100 mensagens em ordem, sem id repetido (a lista do chat usa o id como chave e quebra com duplicata). */
+// Descarta o id repetido ANTES de ordenar: fica a primeira cópia na ordem em que o servidor guardou
+// (quem chama entrega nessa ordem). O horário vem do cliente e pode ser forjado para passar na frente.
+fun List<ChatMessage>.recentUniqueChat(): List<ChatMessage> =
+    distinctBy { it.id }.sortedBy { it.timestampMillis }.takeLast(100)
 
 data class DailyChallenge(
     val id: String,
