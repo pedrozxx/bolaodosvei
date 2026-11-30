@@ -36,6 +36,8 @@ final class BolaoViewModel: ObservableObject {
     @Published var chatMessages: [ChatMessage] = []
     @Published var isSendingChat: Bool = false
     private var chatPollingTask: Task<Void, Never>?
+    /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
+    private var matchesFetchedAt: Date?
 
     // Feedback Banner
     @Published var bannerMessage: String?
@@ -187,6 +189,7 @@ final class BolaoViewModel: ObservableObject {
         let standings = await fetchedStandings
 
         if !schedule.isEmpty {
+            matchesFetchedAt = Date()
             upcomingMatches = schedule
             let todayOnly = schedule.filter { $0.dayOffset == 0 || $0.isLiveNow }
             matches = todayOnly.isEmpty ? schedule : todayOnly
@@ -500,8 +503,10 @@ final class BolaoViewModel: ObservableObject {
 
         if let user = currentUser {
             let claimed = repository.loadClaimedChallenges(userId: user.id)
-            // Desafio é diário: só conta o que aconteceu hoje (igual ao Android).
-            let todayMatches = matches.filter { $0.dayOffset == 0 }
+            // Desafio é diário: só conta jogo de hoje. Lista buscada ontem (app retomado depois da
+            // meia-noite) não conta até a próxima busca, senão os desafios de ontem pagariam de novo.
+            let fetchedToday = matchesFetchedAt.map { Calendar.current.isDateInToday($0) } ?? false
+            let todayMatches = fetchedToday ? matches.filter { $0.dayOffset == 0 } : []
             let todayIds = Set(todayMatches.map(\.id))
             let todayPredCount = predictions.keys.filter { todayIds.contains($0) }.count
             let sentChatToday = repository.hasSentChatToday(userId: user.id)
