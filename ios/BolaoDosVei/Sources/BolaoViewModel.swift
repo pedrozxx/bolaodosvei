@@ -36,6 +36,7 @@ final class BolaoViewModel: ObservableObject {
     @Published var chatMessages: [ChatMessage] = []
     @Published var isSendingChat: Bool = false
     private var chatPollingTask: Task<Void, Never>?
+    private var liveUpdateTask: Task<Void, Never>?
 
     // Feedback Banner
     @Published var bannerMessage: String?
@@ -69,10 +70,18 @@ final class BolaoViewModel: ObservableObject {
         chatMessages = repository.loadLocalChat(roomCode: savedRoom, currentUserId: user?.id)
         rebuildFriendsAndStats()
 
-        Task {
+        liveUpdateTask = Task {
             await refreshLiveData()
             if !savedRoom.isEmpty {
                 await syncRoom()
+            }
+            // Mesmo ritmo do Android (startLiveEngine): sala a cada 30 s, placares a cada 60 s.
+            var tick = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                tick += 1
+                if tick % 2 == 0 { await refreshLiveData() }
+                if !roomCode.isEmpty { await syncRoom() }
             }
         }
     }
@@ -179,6 +188,8 @@ final class BolaoViewModel: ObservableObject {
     // MARK: - Live Matches & Standings
 
     func refreshLiveData() async {
+        // Timer e "puxar para atualizar" podem coincidir: uma busca por vez, como no Android.
+        guard !isRefreshingMatches else { return }
         isRefreshingMatches = true
         async let fetchedSchedule = repository.fetchScheduleMatches()
         async let fetchedStandings = repository.fetchStandings()
