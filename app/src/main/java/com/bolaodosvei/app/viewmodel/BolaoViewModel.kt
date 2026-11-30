@@ -22,6 +22,8 @@ import java.util.Locale
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
+    /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
+    val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
     val standings: Map<League, List<StandingRow>> = emptyMap(),
     val userPredictions: Map<String, Prediction> = emptyMap(),
@@ -128,10 +130,17 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRefreshing = true) }
             try {
                 val previousMatches = _uiState.value.matches.associateBy { it.id }
-                val allSchedule = repository.fetchScheduleMatches()
+                val allSchedule = repository.fetchScheduleMatches(previous = _uiState.value.upcomingMatches)
                 if (allSchedule == null) {
-                    // Falha não é "sem jogos": mantém os últimos placares na tela e avisa.
-                    showBanner("Sem conexão com a ESPN: mostrando os últimos placares")
+                    // Falha não é "sem jogos": mantém os últimos placares na tela e avisa uma vez por queda.
+                    if (!_uiState.value.espnOffline) {
+                        showBanner(
+                            if (_uiState.value.matches.isEmpty()) "Sem conexão com a ESPN: não deu para carregar os jogos"
+                            else "Sem conexão com a ESPN: mostrando os últimos placares"
+                        )
+                    }
+                    _uiState.update { it.copy(espnOffline = true) }
+                    syncRoomNow()
                     return@launch
                 }
                 val fetchedMatches = allSchedule.filter {
@@ -163,6 +172,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         standings = state.standings + fetchedStandings,
                         isRefreshing = false,
                         lastUpdated = currentTimeString(),
+                        espnOffline = false,
                         shopState = updatedShop,
                         dailyChallenges = computeDailyChallenges(state.currentUser?.id, fetchedMatches, state.userPredictions),
                         userStats = computeUserStats(allSchedule, state.userPredictions)

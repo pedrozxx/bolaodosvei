@@ -58,7 +58,8 @@ fun MatchesAndPredictionsScreen(
     onRefresh: () -> Unit,
     onSavePrediction: (String, Int, Int) -> Unit,
     upcomingMatches: List<Match> = emptyList(),
-    onToggleJoker: (String) -> Unit = {}
+    onToggleJoker: (String) -> Unit = {},
+    espnOffline: Boolean = false
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
@@ -245,7 +246,9 @@ fun MatchesAndPredictionsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = if (selectedLeagueFilter == null) {
+                                            text = if (espnOffline) {
+                                                "Sem conexão com a ESPN"
+                                            } else if (selectedLeagueFilter == null) {
                                                 "Nenhum jogo programado para ${selectedDayFilter.label.lowercase()}"
                                             } else {
                                                 "Sem jogos na ${selectedLeagueFilter.displayName}"

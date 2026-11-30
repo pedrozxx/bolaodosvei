@@ -180,13 +180,15 @@ final class BolaoViewModel: ObservableObject {
 
     func refreshLiveData() async {
         isRefreshingMatches = true
-        async let fetchedSchedule = repository.fetchScheduleMatches()
+        let previous = upcomingMatches
+        async let fetchedSchedule = repository.fetchScheduleMatches(previous: previous)
         async let fetchedStandings = repository.fetchStandings()
 
         let schedule = await fetchedSchedule
         let standings = await fetchedStandings
 
-        if !schedule.isEmpty {
+        // nil = ESPN sem resposta: a lista anterior fica na tela.
+        if let schedule {
             upcomingMatches = schedule
             let todayOnly = schedule.filter { $0.dayOffset == 0 || $0.isLiveNow }
             matches = todayOnly.isEmpty ? schedule : todayOnly

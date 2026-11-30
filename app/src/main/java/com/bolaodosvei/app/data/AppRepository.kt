@@ -717,11 +717,11 @@ class AppRepository(context: Context) {
 
     // --- Live Data Fetcher (ESPN Public JSON API with Real Club Crests & Local Timezone) ---
 
-    suspend fun fetchLiveMatches(): List<Match> =
-        fetchScheduleMatches().orEmpty().filter { it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }
-
-    /** null = nenhuma requisição à ESPN respondeu (sem rede ou ESPN fora); lista vazia = respondeu e não há jogos. */
-    suspend fun fetchScheduleMatches(): List<Match>? = withContext(Dispatchers.IO) {
+    /**
+     * null = nenhuma requisição à ESPN respondeu (sem rede ou ESPN fora); lista vazia = respondeu e não há jogos.
+     * Liga com alguma data sem resposta fica com os jogos dela em [previous], em vez de sumir da tela.
+     */
+    suspend fun fetchScheduleMatches(previous: List<Match> = emptyList()): List<Match>? = withContext(Dispatchers.IO) {
         val localTz = TimeZone.getDefault()
         val todayCal = Calendar.getInstance(localTz)
         val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }
@@ -739,7 +739,12 @@ class AppRepository(context: Context) {
             }.awaitAll()
         }
         if (results.all { it == null }) return@withContext null
-        val allRaw = results.filterNotNull().flatten()
+        val failedLeagues = League.entries.zip(results.chunked(dateParams.size))
+            .filter { (_, perDate) -> perDate.any { it == null } }
+            .map { it.first }
+            .toSet()
+        val allRaw = results.filterNotNull().flatten().filter { it.league !in failedLeagues } +
+            previous.filter { it.league in failedLeagues }
 
         val seenIds = HashSet<String>()
         val deduped = mutableListOf<Match>()
