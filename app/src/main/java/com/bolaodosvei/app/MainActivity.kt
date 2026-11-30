@@ -1,5 +1,7 @@
 package com.bolaodosvei.app
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -381,7 +383,11 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             Surface(
                                 shape = CircleShape,
                                 color = if (selected) pillBg else Color.Transparent,
-                                modifier = Modifier.clickable { currentTab = tab }
+                                modifier = Modifier.selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = { currentTab = tab }
+                                )
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -392,7 +398,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 ) {
                                     Icon(
                                         imageVector = tab.icon,
-                                        contentDescription = tab.label,
+                                        contentDescription = if (selected) null else tab.label,
                                         tint = if (selected) pillFg else activeTheme.textSecondaryColor,
                                         modifier = Modifier.size(19.dp)
                                     )

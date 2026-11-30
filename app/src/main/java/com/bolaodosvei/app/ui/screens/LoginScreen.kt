@@ -1,5 +1,9 @@
 package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -214,7 +218,8 @@ fun LoginScreen(
                                             color = if (chosen) Color.White else Color(0xFF27272A),
                                             shape = CircleShape
                                         )
-                                        .clickable { selectedColor = hex }
+                                        .selectable(selected = chosen, role = Role.RadioButton) { selectedColor = hex }
+                                        .semantics { contentDescription = "Cor ${badgeColors.indexOf(hex) + 1} de ${badgeColors.size}" }
                                 )
                             }
                         }

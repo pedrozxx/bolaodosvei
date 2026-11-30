@@ -1,5 +1,9 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -626,7 +630,8 @@ private fun EditProfileSection(
                                                 color = if (chosen) ctaBg else Color.Transparent,
                                                 shape = CircleShape
                                             )
-                                            .clickable { selectedColor = hex }
+                                            .selectable(selected = chosen, role = Role.RadioButton) { selectedColor = hex }
+                                            .semantics { contentDescription = "Cor ${badgeColors.indexOf(hex) + 1} de ${badgeColors.size}" }
                                     )
                                 }
                             }
