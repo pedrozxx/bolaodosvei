@@ -49,13 +49,14 @@ fun LoginScreen(
     var selectedLeague by remember { mutableStateOf(League.BRASILEIRAO) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // Nome de cada cor para o TalkBack (a cor sozinha não diz nada a quem não a vê).
     val badgeColors = listOf(
-        0xFF00C853L,
-        0xFFFFD600L,
-        0xFF3B82F6L,
-        0xFFEF4444L,
-        0xFFA855F7L,
-        0xFFF97316L
+        0xFF00C853L to "verde",
+        0xFFFFD600L to "amarelo",
+        0xFF3B82F6L to "azul",
+        0xFFEF4444L to "vermelho",
+        0xFFA855F7L to "roxo",
+        0xFFF97316L to "laranja"
     )
 
     Box(
@@ -206,7 +207,7 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            badgeColors.forEach { hex ->
+                            badgeColors.forEach { (hex, colorName) ->
                                 val chosen = hex == selectedColor
                                 Box(
                                     modifier = Modifier
@@ -219,7 +220,7 @@ fun LoginScreen(
                                             shape = CircleShape
                                         )
                                         .selectable(selected = chosen, role = Role.RadioButton) { selectedColor = hex }
-                                        .semantics { contentDescription = "Cor ${badgeColors.indexOf(hex) + 1} de ${badgeColors.size}" }
+                                        .semantics { contentDescription = "Cor $colorName" }
                                 )
                             }
                         }

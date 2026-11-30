@@ -1,5 +1,8 @@
 package com.bolaodosvei.app
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import android.Manifest
@@ -243,6 +246,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     color = activeTheme.accentColor,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        // Lido pelo TalkBack ao aparecer: é onde o app explica, por exemplo, por que recusou o Coringa.
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                         .clickable { viewModel.dismissBanner() }
                                 ) {
                                     Text(
