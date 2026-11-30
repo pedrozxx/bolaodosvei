@@ -346,7 +346,7 @@ private fun ChatBubbleItem(message: ChatMessage) {
                         ) {
                             Text(
                                 text = message.senderTitle,
-                                color = if (activeTheme.isLightTheme) Color(0xFF047857) else EmeraldAccent,
+                                color = EmeraldAccent,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -360,7 +360,7 @@ private fun ChatBubbleItem(message: ChatMessage) {
                         ) {
                             Text(
                                 text = message.senderFlair,
-                                color = if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent,
+                                color = GoldAccent,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)

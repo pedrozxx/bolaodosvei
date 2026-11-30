@@ -28,8 +28,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bolaodosvei.app.model.GoalEvent
-import com.bolaodosvei.app.ui.theme.EmeraldAccent
-import com.bolaodosvei.app.ui.theme.GoldAccent
+import com.bolaodosvei.app.ui.theme.EmeraldNeon
+import com.bolaodosvei.app.ui.theme.GoldNeon
 import com.bolaodosvei.app.ui.theme.PitchCard
 import com.bolaodosvei.app.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
@@ -96,7 +96,7 @@ fun GoalAnimationOverlay(
                 val flashAlpha = (1f - postHit).coerceIn(0f, 1f) * 0.55f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(GoldAccent.copy(alpha = flashAlpha), EmeraldAccent.copy(alpha = flashAlpha * 0.5f), Color.Transparent),
+                        colors = listOf(GoldNeon.copy(alpha = flashAlpha), EmeraldNeon.copy(alpha = flashAlpha * 0.5f), Color.Transparent),
                         center = Offset(impactX, impactY),
                         radius = w * (0.25f + postHit * 0.7f)
                     ),
@@ -225,7 +225,7 @@ fun GoalAnimationOverlay(
 
             // Confetti burst on impact
             if (postHit > 0f) {
-                val confettiColors = listOf(GoldAccent, EmeraldAccent, Color.White, Color(0xFFFF5252), Color(0xFF38BDF8))
+                val confettiColors = listOf(GoldNeon, EmeraldNeon, Color.White, Color(0xFFFF5252), Color(0xFF38BDF8))
                 for (i in 0 until 28) {
                     val angle = (i * 137.5) * PI / 180.0
                     val speed = 80f + (i % 6) * 45f
@@ -258,7 +258,7 @@ fun GoalAnimationOverlay(
                 ) {
                     Text(
                         text = "GOOOOOL!",
-                        color = GoldAccent,
+                        color = GoldNeon,
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 2.sp
@@ -266,7 +266,7 @@ fun GoalAnimationOverlay(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "${event.scoringTeamName} • ${event.scorerName} (${event.minute}')",
-                        color = EmeraldAccent,
+                        color = EmeraldNeon,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
