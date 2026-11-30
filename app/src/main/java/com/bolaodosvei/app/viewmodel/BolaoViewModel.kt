@@ -670,7 +670,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedLeague = league) }
     }
 
-    fun savePrediction(matchId: String, homeScore: Int, awayScore: Int, isJoker: Boolean = false) {
+    fun savePrediction(matchId: String, homeScore: Int, awayScore: Int, isJoker: Boolean? = null) {
         val stateSnap = _uiState.value
         val user = stateSnap.currentUser ?: return
         val allKnownMatches = (stateSnap.upcomingMatches + stateSnap.matches).distinctBy { it.id }
@@ -682,11 +682,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
         val clampedHome = homeScore.coerceIn(0, 15)
         val clampedAway = awayScore.coerceIn(0, 15)
+        // null = só o placar mudou: mantém o Coringa que já estava no palpite (igual ao iOS)
+        val finalJoker = isJoker ?: stateSnap.userPredictions[matchId]?.isJoker ?: false
         val targetDayOffset = targetMatch?.dayOffset ?: 0
         val sameDayIds = allKnownMatches.filter { it.dayOffset == targetDayOffset }.map { it.id }.toSet()
 
         val updatedPreds = stateSnap.userPredictions.toMutableMap().apply {
-            if (isJoker) {
+            if (finalJoker) {
                 sameDayIds.forEach { id ->
                     val existing = this[id]
                     if (existing != null && existing.isJoker && id != matchId) {
@@ -694,7 +696,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            put(matchId, Prediction(matchId, clampedHome, clampedAway, isJoker))
+            put(matchId, Prediction(matchId, clampedHome, clampedAway, finalJoker))
         }
         repository.savePredictions(user.id, updatedPreds)
         _uiState.update { state ->
@@ -714,7 +716,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         showBanner(
-            if (isJoker) "Palpite Coringa 2x salvo: $clampedHome x $clampedAway"
+            if (finalJoker) "Palpite Coringa 2x salvo: $clampedHome x $clampedAway"
             else "Palpite salvo: $clampedHome x $clampedAway"
         )
 
