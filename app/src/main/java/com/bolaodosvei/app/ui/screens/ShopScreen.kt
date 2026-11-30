@@ -325,7 +325,7 @@ private fun LiveProfileStudioStage(
                 ) {
                     Text(
                         text = "$availablePoints PTS",
-                        color = if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent,
+                        color = GoldAccent,
                         style = TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum",
@@ -766,7 +766,7 @@ private fun BentoShopItemCard(
                 ) {
                     Text(
                         text = "${item.price} PTS",
-                        color = if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent,
+                        color = GoldAccent,
                         style = TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum",
@@ -999,7 +999,7 @@ private fun DailyChallengesBentoSection(
                             ) {
                                 Text(
                                     text = "+${challenge.rewardPoints} PTS",
-                                    color = if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent,
+                                    color = GoldAccent,
                                     style = TextStyle(
                                         fontFamily = FontFamily.Monospace,
                                         fontFeatureSettings = "tnum",

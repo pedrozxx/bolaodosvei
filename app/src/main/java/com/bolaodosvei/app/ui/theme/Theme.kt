@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -23,8 +24,19 @@ val PitchSurface = Color(0xFF111114)
 val PitchCard = Color(0xFF141418)
 val PitchCardBorder = Color(0xFF222226)
 
-val EmeraldAccent = Color(0xFF00E676)
-val GoldAccent = Color(0xFFFFD600)
+/** Verde e dourado neon. Use direto só sobre fundo que é escuro em qualquer tema (ex.: overlay de gol). */
+val EmeraldNeon = Color(0xFF00E676)
+val GoldNeon = Color(0xFFFFD600)
+
+// Destaques que acompanham o tema. O neon como texto some no card dos temas claros (1,2:1 a 1,7:1);
+// nos claros vale a versão escura: #047857 (já usada à mão no chat) e #92400E, que passam de 4,5:1
+// em todos os 32 fundos de card e superfície dos 16 temas claros (pior caso: 4,70:1 e 6,07:1).
+val EmeraldAccent: Color
+    @Composable @ReadOnlyComposable
+    get() = if (LocalBolaoTheme.current.isLightTheme) Color(0xFF047857) else EmeraldNeon
+val GoldAccent: Color
+    @Composable @ReadOnlyComposable
+    get() = if (LocalBolaoTheme.current.isLightTheme) Color(0xFF92400E) else GoldNeon
 val LiveRed = Color(0xFFFF3D57)
 val TextPrimary = Color(0xFFF5F7FA)
 val TextSecondary = Color(0xFF98A0B3)
