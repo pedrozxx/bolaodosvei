@@ -564,7 +564,10 @@ final class AppRepository {
     }
 
     private func parseChatArray(_ arr: [[String: Any]], currentUserId: String?) -> [ChatMessage] {
-        arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
+        // id repetido vira uma mensagem só: o ForEach do chat usa o id como identidade.
+        var seenIds = Set<String>()
+        return arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
+            .filter { seenIds.insert($0.id).inserted }
             .sorted { $0.timestampMillis < $1.timestampMillis }
             .suffix(100)
             .map { $0 }

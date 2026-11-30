@@ -313,6 +313,10 @@ data class ChatMessage(
     val isCurrentUser: Boolean = false
 )
 
+/** Últimas 100 mensagens em ordem, sem id repetido (a lista do chat usa o id como chave e quebra com duplicata). */
+fun List<ChatMessage>.recentUniqueChat(): List<ChatMessage> =
+    distinctBy { it.id }.sortedBy { it.timestampMillis }.takeLast(100)
+
 data class DailyChallenge(
     val id: String,
     val title: String,

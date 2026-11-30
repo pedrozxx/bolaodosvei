@@ -650,7 +650,7 @@ class AppRepository(context: Context) {
             val obj = arr.optJSONObject(i) ?: continue
             parseChatMessageObj(obj, currentUserId)?.let { list.add(it) }
         }
-        return list.sortedBy { it.timestampMillis }.takeLast(100)
+        return list.recentUniqueChat()
     }
 
     suspend fun fetchRoomChat(roomCode: String, currentUserId: String?): List<ChatMessage>? = withContext(Dispatchers.IO) {
@@ -674,7 +674,7 @@ class AppRepository(context: Context) {
                     val obj = root.optJSONObject(keys.next()) ?: continue
                     parseChatMessageObj(obj, currentUserId)?.let { list.add(it) }
                 }
-                list.sortedBy { it.timestampMillis }.takeLast(100)
+                list.recentUniqueChat()
             }
         } catch (_: Exception) {
             null
