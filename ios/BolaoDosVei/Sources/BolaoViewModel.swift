@@ -38,6 +38,7 @@ final class BolaoViewModel: ObservableObject {
     @Published var chatMessages: [ChatMessage] = []
     @Published var isSendingChat: Bool = false
     private var chatPollingTask: Task<Void, Never>?
+    private var liveUpdateTask: Task<Void, Never>?
     /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
     private var matchesFetchedAt: Date?
 
@@ -73,10 +74,20 @@ final class BolaoViewModel: ObservableObject {
         chatMessages = repository.loadLocalChat(roomCode: savedRoom, currentUserId: user?.id)
         rebuildFriendsAndStats()
 
-        Task {
+        liveUpdateTask = Task {
             await refreshLiveData()
             if !savedRoom.isEmpty {
                 await syncRoom()
+            }
+            // Mesmo ritmo do Android (startLiveEngine): sala a cada 30 s, placares a cada 60 s.
+            // Só leitura, como lá: o laço não regrava o participante na sala nem baixa o chat
+            // (o chat tem o próprio polling enquanto a tela está aberta).
+            var tick = 0
+            while true {
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { break }
+                tick += 1
+                if tick % 2 == 0 { await refreshLiveData() }
+                await refreshRoomParticipants()
             }
         }
     }
@@ -183,6 +194,8 @@ final class BolaoViewModel: ObservableObject {
     // MARK: - Live Matches & Standings
 
     func refreshLiveData() async {
+        // Timer e "puxar para atualizar" podem coincidir: uma busca por vez, como no Android.
+        guard !isRefreshingMatches else { return }
         isRefreshingMatches = true
         let previous = upcomingMatches
         async let fetchedSchedule = repository.fetchScheduleMatches(previous: previous)
@@ -343,6 +356,17 @@ final class BolaoViewModel: ObservableObject {
         syncStatusText = nil
         chatMessages = repository.loadLocalChat(roomCode: "", currentUserId: currentUser?.id)
         rebuildFriendsAndStats()
+    }
+
+    /// Atualiza só a lista da sala. Se o usuário trocar ou sair da sala durante a busca,
+    /// a resposta da sala antiga é descartada (o Android faz o mesmo em syncRoomNow).
+    private func refreshRoomParticipants() async {
+        let room = roomCode
+        guard !room.isEmpty,
+              let fetched = await repository.fetchRoomParticipants(roomCode: room, currentUserId: currentUser?.id),
+              room == roomCode else { return }
+        friends = mergeFriendsWithCurrentUser(fetched)
+        syncStatusText = "Sala \(room) sincronizada (\(friends.count) participantes)"
     }
 
     func syncRoom() async {
