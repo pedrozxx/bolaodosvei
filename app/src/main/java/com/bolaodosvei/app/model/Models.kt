@@ -314,6 +314,8 @@ data class ChatMessage(
 )
 
 /** Últimas 100 mensagens em ordem, sem id repetido (a lista do chat usa o id como chave e quebra com duplicata). */
+// Descarta o id repetido ANTES de ordenar: fica a primeira cópia na ordem em que o servidor guardou
+// (quem chama entrega nessa ordem). O horário vem do cliente e pode ser forjado para passar na frente.
 fun List<ChatMessage>.recentUniqueChat(): List<ChatMessage> =
     distinctBy { it.id }.sortedBy { it.timestampMillis }.takeLast(100)
 

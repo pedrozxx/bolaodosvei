@@ -6,14 +6,21 @@ import org.junit.Test
 /** A lista do chat usa o id como chave do LazyColumn: id repetido derruba a tela inteira. */
 class RecentUniqueChatTest {
 
-    private fun msg(id: String, ts: Long) = ChatMessage(
+    private fun msg(id: String, ts: Long, text: String = "oi") = ChatMessage(
         id = id,
         senderId = "u1",
         senderName = "Véi",
         senderAvatarColorHex = 0xFF00C853,
-        text = "oi",
+        text = text,
         timestampMillis = ts
     )
+
+    /** O horário vem do cliente: uma cópia com horário forjado para trás não toma o lugar da original. */
+    @Test fun idRepetidoFicaComAPrimeiraNaOrdemDoServidor() {
+        val original = msg("x", 2, "original")
+        val copiaComHorarioForjado = msg("x", 1, "copia")
+        assertEquals("original", listOf(original, copiaComHorarioForjado).recentUniqueChat().single().text)
+    }
 
     @Test fun idRepetidoApareceUmaVezSo() {
         val chat = listOf(msg("x", 1), msg("x", 2), msg("y", 3)).recentUniqueChat()
