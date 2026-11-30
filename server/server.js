@@ -238,14 +238,24 @@ async function handleRequest(req, res) {
       senderTitle: typeof payload.senderTitle === "string" ? payload.senderTitle.trim().slice(0, 80) : "",
       senderFlair: typeof payload.senderFlair === "string" ? payload.senderFlair.trim().slice(0, 80) : "",
       text: trimmedText,
-      timestampMillis: typeof payload.timestampMillis === "number" && Number.isFinite(payload.timestampMillis)
-        ? payload.timestampMillis
-        : Date.now(),
+      // O relógio do servidor manda: horário vindo do cliente fixava mensagem no fim do chat para sempre.
+      timestampMillis: Date.now(),
     };
 
     const roomEntry = roomEntryFor(room);
     if (!Array.isArray(roomEntry.chat)) {
       roomEntry.chat = [];
+    }
+    // Mesmo id = reenvio da mesma mensagem: não duplica (id repetido derruba a lista do chat nos apps).
+    // O mesmo id com outro conteúdo é recusado.
+    const existing = roomEntry.chat.find((m) => m && m.id === message.id);
+    if (existing) {
+      const isRetry = existing.senderId === message.senderId && existing.text === message.text;
+      res.writeHead(isRetry ? 200 : 422);
+      res.end(JSON.stringify(isRetry
+        ? { ok: true, count: roomEntry.chat.length }
+        : { error: "Id de mensagem já usado" }));
+      return;
     }
     roomEntry.chat.push(message);
     if (roomEntry.chat.length > MAX_CHAT_MESSAGES) {

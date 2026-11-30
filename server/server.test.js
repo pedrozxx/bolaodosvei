@@ -86,3 +86,38 @@ test("participantes em formato de lista no banco: o palpite é gravado", async (
   const salvo = JSON.parse(fs.readFileSync(path.join(dir, "salas_db.json"), "utf8"));
   assert.deepEqual(salvo.salas["VEI-AB12"].participantes.u1, participante);
 });
+
+const mensagem = { id: "msg_u1_1", senderId: "u1", senderName: "Véi", text: "bora" };
+
+async function postChat(base, body) {
+  return fetch(`${base}/salas/VEI-AB12/chat`, { method: "POST", body: JSON.stringify(body) });
+}
+
+async function getChat(base) {
+  return (await fetch(`${base}/salas/VEI-AB12/chat`)).json();
+}
+
+test("reenviar a mesma mensagem não duplica no chat", async (t) => {
+  const { base } = await startServer(t);
+  assert.equal((await postChat(base, mensagem)).status, 200);
+  assert.equal((await postChat(base, mensagem)).status, 200, "reenvio é aceito");
+  assert.equal((await getChat(base)).length, 1);
+});
+
+test("id já usado com outro conteúdo é recusado", async (t) => {
+  const { base } = await startServer(t);
+  await postChat(base, mensagem);
+  const outra = await postChat(base, { ...mensagem, text: "outra coisa" });
+  assert.equal(outra.status, 422);
+  const chat = await getChat(base);
+  assert.equal(chat.length, 1);
+  assert.equal(chat[0].text, "bora");
+});
+
+test("horário da mensagem vem do servidor, não do cliente", async (t) => {
+  const { base } = await startServer(t);
+  const antes = Date.now();
+  await postChat(base, { ...mensagem, timestampMillis: 9999999999999 });
+  const [salva] = await getChat(base);
+  assert.ok(salva.timestampMillis >= antes && salva.timestampMillis <= Date.now(), `${salva.timestampMillis}`);
+});
