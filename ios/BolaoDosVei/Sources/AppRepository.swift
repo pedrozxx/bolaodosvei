@@ -640,7 +640,9 @@ final class AppRepository {
 
     // MARK: - Parallel ESPN Live Scoreboard & Schedule (Local Timezone)
 
-    func fetchScheduleMatches() async -> [Match] {
+    /// nil = nenhuma requisição à ESPN respondeu; lista vazia = respondeu e não há jogos.
+    /// Liga com alguma data sem resposta fica com os jogos dela em `previous`, em vez de sumir da tela.
+    func fetchScheduleMatches(previous: [Match] = []) async -> [Match]? {
         let localTz = TimeZone.current
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = localTz
@@ -658,25 +660,29 @@ final class AppRepository {
             cal.date(byAdding: .day, value: offset, to: startOfToday).map { espnDateFmt.string(from: $0) }
         }
 
-        let collected: [Match] = await withTaskGroup(of: [Match].self) { group in
+        let results: [(League, [Match]?)] = await withTaskGroup(of: (League, [Match]?).self) { group in
             for league in League.allCases {
                 for dateParam in dateParams {
                     group.addTask { [self] in
-                        await self.fetchEspnScoreboardForDate(
+                        (league, await self.fetchEspnScoreboardForDate(
                             league: league,
                             dateParam: dateParam,
                             startOfToday: startOfToday,
                             localTz: localTz
-                        )
+                        ))
                     }
                 }
             }
-            var merged: [Match] = []
-            for await chunk in group {
-                merged.append(contentsOf: chunk)
+            var all: [(League, [Match]?)] = []
+            for await result in group {
+                all.append(result)
             }
-            return merged
+            return all
         }
+        if results.allSatisfy({ $0.1 == nil }) { return nil }
+        let failedLeagues = Set(results.filter { $0.1 == nil }.map { $0.0 })
+        let collected = results.flatMap { $0.1 ?? [] }.filter { !failedLeagues.contains($0.league) }
+            + previous.filter { failedLeagues.contains($0.league) }
 
         var seen = Set<String>()
         let unique = collected.filter { seen.insert($0.id).inserted }
@@ -693,12 +699,12 @@ final class AppRepository {
         await withTaskGroup(of: (League, [StandingRow]).self) { group in
             for league in League.allCases {
                 group.addTask { [self] in
-                    let fetched = await self.fetchEspnStandings(league: league)
-                    return (league, fetched.isEmpty ? self.defaultStandings(for: league) : fetched)
+                    // Só o que a ESPN devolveu agora; quem chama mantém o que já tinha para as outras ligas.
+                    return (league, await self.fetchEspnStandings(league: league))
                 }
             }
             var result: [League: [StandingRow]] = [:]
-            for await (league, rows) in group {
+            for await (league, rows) in group where !rows.isEmpty {
                 result[league] = rows
             }
             return result
@@ -754,12 +760,12 @@ final class AppRepository {
         dateParam: String,
         startOfToday: Date,
         localTz: TimeZone
-    ) async -> [Match] {
+    ) async -> [Match]? {
         let url = "https://site.api.espn.com/apis/site/v2/sports/soccer/\(league.espnSlug)/scoreboard?dates=\(dateParam)"
         guard let data = await httpGetData(urlString: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let events = root["events"] as? [[String: Any]] else {
-            return []
+            return nil
         }
 
         var cal = Calendar(identifier: .gregorian)

@@ -272,7 +272,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             isRefreshing = state.isRefreshing,
                             onRefresh = { viewModel.refreshLiveData() },
                             onSavePrediction = { id, h, a -> viewModel.savePrediction(id, h, a) },
-                            onToggleJoker = { matchId -> viewModel.toggleJoker(matchId) }
+                            onToggleJoker = { matchId -> viewModel.toggleJoker(matchId) },
+                            espnOffline = state.espnOffline,
+                            standings = state.standings.filterKeys { it in state.liveStandingLeagues && it.isRoundRobin }
                         )
                         MainTab.TABELAS -> StandingsScreen(
                             selectedLeague = state.selectedLeague,
