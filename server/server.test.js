@@ -121,3 +121,16 @@ test("horário da mensagem vem do servidor, não do cliente", async (t) => {
   const [salva] = await getChat(base);
   assert.ok(salva.timestampMillis >= antes && salva.timestampMillis <= Date.now(), `${salva.timestampMillis}`);
 });
+
+test("falha ao gravar: a mensagem não fica no chat e o reenvio não finge sucesso", async (t) => {
+  const { dir, base } = await startServer(t);
+  const tmp = path.join(dir, "salas_db.json.tmp");
+  fs.mkdirSync(tmp); // a escrita do arquivo temporário falha com EISDIR
+  assert.equal((await postChat(base, mensagem)).status, 500);
+  assert.equal((await postChat(base, mensagem)).status, 500, "reenvio também falha");
+  assert.equal((await getChat(base)).length, 0);
+
+  fs.rmdirSync(tmp);
+  assert.equal((await postChat(base, mensagem)).status, 200);
+  assert.equal((await getChat(base)).length, 1);
+});

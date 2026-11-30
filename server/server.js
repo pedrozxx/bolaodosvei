@@ -266,6 +266,8 @@ async function handleRequest(req, res) {
       await saveDb(db);
     } catch (saveErr) {
       console.error("Erro ao salvar banco:", saveErr.message);
+      // Sem isto, o reenvio acharia a mensagem na memória e responderia 200 sem nada no disco.
+      roomEntry.chat = roomEntry.chat.filter((m) => m !== message);
       res.writeHead(500);
       res.end(JSON.stringify({ error: "Erro ao persistir dados" }));
       return;
