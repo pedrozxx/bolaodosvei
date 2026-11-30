@@ -542,7 +542,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val todayPredCount = predictions.keys.count { it in todayIds }
         val sentChat = userId != null && repository.hasSentChatToday(userId)
         val hitToday = todayMatches.count { m ->
-            m.status != MatchStatus.SCHEDULED && calculatePredictionPoints(m, predictions[m.id]) >= 5
+            creditablePredictionPoints(m, predictions[m.id]) >= 5
         }
         return listOf(
             DailyChallenge(
@@ -566,7 +566,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             DailyChallenge(
                 id = "hit_1_result",
                 title = "Acerte 1 resultado ou cravada",
-                description = "Pontue em qualquer partida de hoje.",
+                description = "Pontue em uma partida encerrada hoje.",
                 rewardPoints = 15,
                 progress = if (hitToday > 0) 1 else 0,
                 target = 1,

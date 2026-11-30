@@ -362,3 +362,7 @@ fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     }
     return if (prediction.isJoker) base * 2 else base
 }
+
+/** Pontos que já podem virar crédito permanente na loja: só com o jogo encerrado (placar parcial ainda muda). */
+fun creditablePredictionPoints(match: Match, prediction: Prediction?): Int =
+    if (match.status == MatchStatus.FINISHED) calculatePredictionPoints(match, prediction) else 0

@@ -509,7 +509,7 @@ class AppRepository(context: Context) {
         val updatedCredited = current.creditedMatchPoints.toMutableMap()
         var changed = false
         matches.forEach { match ->
-            val pts = calculatePredictionPoints(match, predictions[match.id])
+            val pts = creditablePredictionPoints(match, predictions[match.id])
             val prev = updatedCredited[match.id] ?: 0
             if (pts > prev) {
                 updatedCredited[match.id] = pts
