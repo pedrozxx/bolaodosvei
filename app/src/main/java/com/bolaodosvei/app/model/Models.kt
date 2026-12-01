@@ -374,6 +374,17 @@ data class ChatMessage(
 fun List<ChatMessage>.recentUniqueChat(): List<ChatMessage> =
     distinctBy { it.id }.sortedBy { it.timestampMillis }.takeLast(100)
 
+/**
+ * Conversa = lista do servidor + as minhas que ainda não apareceram nela (outbox); a cópia do servidor vence
+ * pelo id. Devolve também os ids do outbox que o servidor já mostra: só esses saem do outbox. O "ok" do POST
+ * não serve para isso: pode chegar antes da resposta de uma busca velha (a mensagem piscaria) e um POST que
+ * estourou o tempo pode ter chegado (não é mais "não enviada"). Igual em Models.swift.
+ */
+fun mergeChatOutbox(remote: List<ChatMessage>, outbox: Collection<ChatMessage>): Pair<List<ChatMessage>, Set<String>> {
+    val remoteIds = remote.mapTo(HashSet()) { it.id }
+    return (remote + outbox).recentUniqueChat() to outbox.mapNotNullTo(HashSet()) { m -> m.id.takeIf { it in remoteIds } }
+}
+
 data class DailyChallenge(
     val id: String,
     val title: String,

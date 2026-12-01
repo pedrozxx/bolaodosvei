@@ -523,6 +523,12 @@ final class AppRepository {
         defaults.bool(forKey: "chat_sent_\(userId)_\(todayKey())")
     }
 
+    /// O último envio do meu bolão para a sala falhou: gravado para reenviar também depois de fechar o app.
+    var roomPushPending: Bool {
+        get { defaults.bool(forKey: "room_push_pending") }
+        set { defaults.set(newValue, forKey: "room_push_pending") }
+    }
+
     func markChatSentToday(userId: String) {
         defaults.set(true, forKey: "chat_sent_\(userId)_\(todayKey())")
     }
@@ -595,15 +601,7 @@ final class AppRepository {
     }
 
     private func parseChatArray(_ arr: [[String: Any]], currentUserId: String?) -> [ChatMessage] {
-        // id repetido vira uma mensagem só: o ForEach do chat usa o id como identidade.
-        // Descarta ANTES de ordenar, como o Android (recentUniqueChat): fica a primeira cópia na ordem
-        // do servidor, porque o horário vem do cliente e pode ser forjado para passar na frente.
-        var seenIds = Set<String>()
-        return arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
-            .filter { seenIds.insert($0.id).inserted }
-            .sorted { $0.timestampMillis < $1.timestampMillis }
-            .suffix(100)
-            .map { $0 }
+        arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }.recentUniqueChat()
     }
 
     func fetchRoomChat(roomCode: String, currentUserId: String?) async -> [ChatMessage]? {
