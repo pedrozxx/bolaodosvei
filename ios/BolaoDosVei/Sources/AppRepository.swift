@@ -1101,7 +1101,8 @@ final class AppRepository {
                     dayOffset: dayOffset,
                     dateLabel: dateLabel,
                     // Horário provisório da ESPN (timeValid=false) não serve para travar: decide o status.
-                    kickoffDate: (comp["timeValid"] as? Bool) == false ? nil : parsedDate
+                    kickoffDate: (comp["timeValid"] as? Bool) == false ? nil : parsedDate,
+                    postponed: state == "post" && (typeObj?["completed"] as? Bool) != true
                 )
             )
         }

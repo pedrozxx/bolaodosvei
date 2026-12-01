@@ -169,6 +169,8 @@ struct Match: Identifiable, Codable, Hashable {
     let dateLabel: String
     /// Horário marcado do jogo vindo da ESPN; nil = desconhecido.
     let kickoffDate: Date?
+    /// Adiado ou cancelado: a ESPN manda "post" sem completed=true. Opcional para o cache antigo ainda decodificar.
+    let postponed: Bool?
 
     init(
         id: String,
@@ -185,7 +187,8 @@ struct Match: Identifiable, Codable, Hashable {
         isLiveApi: Bool = false,
         dayOffset: Int = 0,
         dateLabel: String = "Hoje",
-        kickoffDate: Date? = nil
+        kickoffDate: Date? = nil,
+        postponed: Bool? = nil
     ) {
         self.id = id
         self.league = league
@@ -202,6 +205,7 @@ struct Match: Identifiable, Codable, Hashable {
         self.dayOffset = dayOffset
         self.dateLabel = dateLabel
         self.kickoffDate = kickoffDate
+        self.postponed = postponed
     }
 
     var isLiveNow: Bool {
@@ -284,13 +288,15 @@ func isPredictionLocked(match: Match, now: Date = Date()) -> Bool {
     match.status != .scheduled || (match.kickoffDate.map { now >= $0 } ?? false)
 }
 
-/// Coringa é um por dia. Se o do dia já está num jogo que a ESPN deu como começado (ao vivo, intervalo ou
-/// encerrado), ele não muda de lugar: aquele jogo pode já ter pago o 2x na loja (o crédito não volta atrás), e pôr
-/// o Coringa em outro jogo do dia pagaria duas vezes. Vale o status, não a hora: jogo adiado continua agendado com
-/// a hora antiga e não paga nada, então o Coringa pode sair dele.
+/// Coringa é um por dia. Se o do dia já está num jogo que começou (pelo status OU pela hora, como o palpite),
+/// ele não muda de lugar: aquele jogo pode já ter pago o 2x na loja (o crédito não volta atrás), e trocar o
+/// Coringa de lugar vendo o jogo rolar não vale. Só o jogo adiado (`postponed`, dito pela ESPN) solta o Coringa:
+/// ele fica com a hora antiga e não paga nada.
 /// Devolve o jogo que segura o Coringa, ou nil se ele pode ir para `targetId`. Igual em Models.kt.
-func lockedJokerOfDay(targetId: String, sameDay: [Match], predictions: [String: Prediction]) -> Match? {
-    sameDay.first { $0.id != targetId && predictions[$0.id]?.isJoker == true && $0.status != .scheduled }
+func lockedJokerOfDay(targetId: String, sameDay: [Match], predictions: [String: Prediction], now: Date = Date()) -> Match? {
+    sameDay.first {
+        $0.id != targetId && predictions[$0.id]?.isJoker == true && $0.postponed != true && isPredictionLocked(match: $0, now: now)
+    }
 }
 
 struct UserAccount: Identifiable, Codable, Hashable {
