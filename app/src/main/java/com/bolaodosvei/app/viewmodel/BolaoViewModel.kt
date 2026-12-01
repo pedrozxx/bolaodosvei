@@ -61,7 +61,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
     /** Com o app em segundo plano o laço não sincroniza a sala nem o chat (ver onAppVisibilityChanged). */
-    @Volatile private var appInForeground = true
+    private var appInForeground = true
+    /** Hora da última busca na ESPN que deu certo: em segundo plano, dado velho também dispara busca. */
+    private var lastEspnSuccessMillis = 0L
     private var chatScreenVisible = false
     private var chatPollingJob: Job? = null
 
@@ -145,9 +147,10 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     _uiState.update { it.copy(espnOffline = true) }
-                    syncRoomNow()
+                    if (appInForeground) syncRoomNow()
                     return@launch
                 }
+                lastEspnSuccessMillis = System.currentTimeMillis()
                 val fetchedMatches = allSchedule.filter {
                     it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME
                 }
@@ -200,7 +203,10 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (!appInForeground) {
                     // Em segundo plano só a ESPN, e só enquanto houver notificação para dar hoje.
                     val state = _uiState.value
-                    if (tick % 6 == 0 && shouldPollInBackground(state.matches, state.notificationSettings)) {
+                    // Sem permissão de notificação, nada a fazer em segundo plano: a volta para o app atualiza.
+                    if (tick % 6 == 0 && notificationsAllowed() &&
+                        shouldPollInBackground(state.matches, state.notificationSettings, lastEspnSuccessMillis, System.currentTimeMillis())
+                    ) {
                         refreshLiveData()
                     }
                     continue
@@ -673,6 +679,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             stopChatPolling()
         }
     }
+
+    private fun notificationsAllowed(): Boolean =
+        androidx.core.app.NotificationManagerCompat.from(getApplication<Application>()).areNotificationsEnabled()
 
     private fun startChatPolling() {
         if (chatPollingJob?.isActive == true) return

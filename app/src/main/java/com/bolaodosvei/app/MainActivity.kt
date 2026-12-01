@@ -86,7 +86,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        bolaoViewModel.onAppVisibilityChanged(foreground = false)
+        // Girar a tela recria a Activity (onStop/onStart), mas o app não saiu: não conta como segundo plano.
+        if (!isChangingConfigurations) bolaoViewModel.onAppVisibilityChanged(foreground = false)
         super.onStop()
     }
 
