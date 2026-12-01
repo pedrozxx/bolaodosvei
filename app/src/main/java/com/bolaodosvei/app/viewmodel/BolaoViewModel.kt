@@ -127,7 +127,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.isLoadingPastMatches || pastMatchesDay == todayKey()) return
         _uiState.update { it.copy(isLoadingPastMatches = true) }
         viewModelScope.launch {
-            val past = repository.fetchPastMatches(days = 7)
+            val past = repository.fetchPastMatches()
             if (past?.complete == true) pastMatchesDay = todayKey()
             _uiState.update { state ->
                 if (past == null) return@update state.copy(isLoadingPastMatches = false)

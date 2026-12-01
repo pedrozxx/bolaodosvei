@@ -640,12 +640,12 @@ final class AppRepository {
 
     // MARK: - Parallel ESPN Live Scoreboard & Schedule (Local Timezone)
 
-    /// Jogos ENCERRADOS dos últimos `days` dias (ontem para trás), para o filtro "Anteriores" e para creditar
+    /// Jogos ENCERRADOS dos últimos 7 dias (ontem para trás), para o filtro "Anteriores" e para creditar
     /// os pontos de jogo que terminou depois da meia-noite. A ESPN agrupa pelo dia dos EUA; no fuso do Brasil
-    /// o jogo da noite cai na mesma data, então basta consultar de ontem a `days` dias atrás.
+    /// o jogo da noite cai na mesma data, então basta consultar de ontem a 7 dias atrás.
     /// nil = nenhuma requisição respondeu; `complete` = todas responderam. Igual ao Android.
-    func fetchPastMatches(days: Int = 7) async -> (matches: [Match], complete: Bool)? {
-        guard days >= 1 else { return ([], true) }
+    func fetchPastMatches() async -> (matches: [Match], complete: Bool)? {
+        let days = 7
         let localTz = TimeZone.current
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = localTz

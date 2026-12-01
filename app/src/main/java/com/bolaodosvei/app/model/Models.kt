@@ -359,9 +359,9 @@ fun espnMatchStatus(state: String, detail: String, completed: Boolean): MatchSta
     state == "post" && completed -> MatchStatus.FINISHED
     else -> MatchStatus.SCHEDULED
 }
-/** Filtro "Anteriores": só jogos encerrados em que você palpitou, do mais recente para o mais antigo. */
+/** Filtro "Anteriores": dos encerrados (fetchPastMatches só traz esses), os que você palpitou, do mais recente para o mais antigo. */
 fun pastPredictionHistory(past: List<Match>, predictions: Map<String, Prediction>): List<Match> =
-    past.filter { it.status == MatchStatus.FINISHED && predictions.containsKey(it.id) }
+    past.filter { predictions.containsKey(it.id) }
         .sortedWith(compareByDescending<Match> { it.dayOffset }.thenByDescending { it.kickoffTime })
 
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
