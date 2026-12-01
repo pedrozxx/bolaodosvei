@@ -32,11 +32,12 @@ jobs:
           gradle-version: "8.13"
 
       - name: Decode Android Release Keystore
-        if: ${{ secrets.BOLAO_KEYSTORE_BASE64 != '' }}
         env:
           BOLAO_KEYSTORE_BASE64: ${{ secrets.BOLAO_KEYSTORE_BASE64 }}
         run: |
-          echo "$BOLAO_KEYSTORE_BASE64" | base64 --decode > bolao-release.jks
+          if [ -n "$BOLAO_KEYSTORE_BASE64" ]; then
+            printf '%s' "$BOLAO_KEYSTORE_BASE64" | base64 --decode > bolao-release.jks
+          fi
 
       - name: Assemble Android Signed Release APK
         env:
