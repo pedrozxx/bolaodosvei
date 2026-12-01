@@ -220,6 +220,18 @@ data class GoalEvent(
     val minute: Int
 )
 
+/**
+ * Em segundo plano o app só consulta a ESPN se ainda houver notificação de "jogo começou" ou de gol para
+ * dar hoje: jogo ao vivo ou por começar hoje, numa liga com notificação ligada.
+ */
+fun shouldPollInBackground(matches: List<Match>, settings: NotificationSettings): Boolean =
+    matches.any { m ->
+        settings.isEnabled(m.league) && (
+            m.status == MatchStatus.LIVE || m.status == MatchStatus.HALFTIME ||
+                (m.status == MatchStatus.SCHEDULED && m.dayOffset == 0)
+            )
+    }
+
 data class NotificationSettings(
     val enabledLeagues: Map<League, Boolean> = League.entries.associateWith { true }
 ) {
