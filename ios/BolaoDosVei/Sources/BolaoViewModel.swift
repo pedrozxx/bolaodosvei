@@ -25,6 +25,8 @@ final class BolaoViewModel: ObservableObject {
     @Published var isLoadingPastMatches = false
     /// Dia em que os anteriores foram carregados por completo; muda à meia-noite e força nova busca.
     private var pastMatchesDay: Date?
+    /// Última busca automática: carga incompleta (liga sem resposta, jogo ainda ao vivo) tenta de novo, mas não a cada minuto.
+    private var pastMatchesTriedAt: Date?
     @Published var isRefreshingMatches: Bool = false
 
     // Predictions & Stats
@@ -127,6 +129,7 @@ final class BolaoViewModel: ObservableObject {
             rebuildFriendsAndStats()
             Task { await syncRoom() }
             pastMatchesDay = nil // os anteriores carregados eram de outra conta (ou de ninguém)
+            pastMatchesTriedAt = nil
             loadPastMatches()
         case .failure(let err):
             authError = err.localizedDescription
@@ -157,6 +160,7 @@ final class BolaoViewModel: ObservableObject {
             rebuildFriendsAndStats()
             Task { await syncRoom() }
             pastMatchesDay = nil // os anteriores carregados eram de outra conta (ou de ninguém)
+            pastMatchesTriedAt = nil
             loadPastMatches()
         case .failure(let err):
             authError = err.localizedDescription
@@ -167,6 +171,7 @@ final class BolaoViewModel: ObservableObject {
         chatPollingTask?.cancel()
         repository.logout()
         pastMatchesDay = nil
+        pastMatchesTriedAt = nil
         currentUser = nil
         predictions = [:]
         shopState = UserShopState()
@@ -212,6 +217,12 @@ final class BolaoViewModel: ObservableObject {
     func loadPastMatches(fromUser: Bool = false) {
         if isLoadingPastMatches { return }
         if let day = pastMatchesDay, Calendar.current.isDateInToday(day) { return }
+        // Sozinho (sem ser o toque no filtro): só com alguém logado para creditar, e uma vez a cada 10 min. Igual ao Android.
+        if !fromUser {
+            if currentUser == nil { return }
+            if let tried = pastMatchesTriedAt, Date().timeIntervalSince(tried) < 10 * 60 { return }
+        }
+        pastMatchesTriedAt = Date()
         isLoadingPastMatches = true
         let startedAt = Date() // antes da busca: uma busca que atravessa a meia-noite não marca o dia seguinte
         Task {
