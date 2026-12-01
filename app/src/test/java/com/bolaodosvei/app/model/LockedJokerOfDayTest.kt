@@ -47,10 +47,18 @@ class LockedJokerOfDayTest {
     /** Adiado: a ESPN manda "post" sem completed; não vai pagar nada, então o Coringa sai (com o PR do adiado). */
     @Test fun adiadoAgendadoSoltaOCoringa() = assertNull(segura(jogo("A", kickoff = agora - 60_000, adiado = true)))
 
-    /** O mesmo adiado sem o PR do adiado, quando "post" ainda vira encerrado: também solta. */
-    @Test fun adiadoMarcadoComoEncerradoSoltaOCoringa() = assertNull(segura(jogo("A", MatchStatus.FINISHED, adiado = true)))
+    /** Sem o PR do adiado, "post" ainda vira encerrado e já pagou o 2x: soltar pagaria outro. Segura. */
+    @Test fun adiadoTratadoComoEncerradoSegura() = jogo("A", MatchStatus.FINISHED, adiado = true).let { assertEquals(it, segura(it)) }
 
     @Test fun coringaEmJogoQueNaoComecouPodeMudar() = assertNull(segura(jogo("A")))
+
+    /** Formato da ESPN: "post" sem completed=true é adiado ou cancelado; "post" com true é encerrado. */
+    @Test fun espnAdiado() {
+        assertEquals(true, espnPostponed("post", completed = false))
+        assertEquals(true, espnPostponed("post", completed = null))
+        assertEquals(false, espnPostponed("post", completed = true))
+        assertEquals(false, espnPostponed("in", completed = false))
+    }
 
     @Test fun semCoringaNoDiaPodeMudar() =
         assertNull(lockedJokerOfDay("B", listOf(jogo("A", MatchStatus.FINISHED), jogo("B")), emptyMap(), agora))
