@@ -199,6 +199,183 @@ class AppRepository(context: Context) {
         return Result.success(updated)
     }
 
+    private fun userIdFromEmail(cleanEmail: String): String =
+        "u_" + cleanEmail.replace(Regex("[^a-z0-9]"), "_")
+
+    private fun upsertLocalUser(user: UserAccount) {
+        val current = getAllUsers()
+        val existing = current.firstOrNull { it.id == user.id || it.email.equals(user.email, ignoreCase = true) }
+        val merged = if (existing != null && user.avatarImagePath == null && existing.avatarImagePath != null) {
+            user.copy(avatarImagePath = existing.avatarImagePath)
+        } else {
+            user
+        }
+        val next = if (existing != null) {
+            current.map { if (it.id == existing.id) merged else it }
+        } else {
+            current + merged
+        }
+        saveUsers(next)
+    }
+
+    suspend fun fetchRemoteUser(userId: String): UserAccount? = withContext(Dispatchers.IO) {
+        val baseUrl = AppConfig.SYNC_BASE_URL.trim().trimEnd('/')
+        if (!baseUrl.startsWith("http") || userId.isBlank()) return@withContext null
+        val endpoint = "$baseUrl/usuarios/$userId${syncSuffix(baseUrl)}"
+        val body = httpGet(endpoint) ?: return@withContext null
+        if (body.trim() == "null" || body.isBlank()) return@withContext null
+        return@withContext try {
+            val obj = JSONObject(body)
+            val id = obj.optString("id", userId).ifBlank { userId }
+            val name = obj.optString("name", "")
+            val email = obj.optString("email", "")
+            val password = obj.optString("password", "")
+            if (name.isBlank() || email.isBlank() || password.isBlank()) return@withContext null
+            UserAccount(
+                id = id,
+                name = name,
+                email = email,
+                password = password,
+                avatarColorHex = obj.optLong("avatarColorHex", 0xFF00C853L),
+                favoriteLeague = League.entries.firstOrNull {
+                    it.id == obj.optString("favoriteLeague")
+                } ?: League.BRASILEIRAO
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun pushRemoteUser(user: UserAccount): Boolean = withContext(Dispatchers.IO) {
+        val baseUrl = AppConfig.SYNC_BASE_URL.trim().trimEnd('/')
+        if (!baseUrl.startsWith("http") || user.id.isBlank()) return@withContext false
+        val endpoint = "$baseUrl/usuarios/${user.id}${syncSuffix(baseUrl)}"
+        val safePassword = if (user.password.startsWith("sha256s:") || user.password.startsWith("sha256:")) {
+            user.password
+        } else {
+            hashPasswordSalted(user.password)
+        }
+        val payload = JSONObject().apply {
+            put("id", user.id)
+            put("name", user.name)
+            put("email", user.email)
+            put("password", safePassword)
+            put("avatarColorHex", user.avatarColorHex)
+            put("favoriteLeague", user.favoriteLeague.id)
+            put("updatedAt", System.currentTimeMillis())
+        }
+        var conn: HttpURLConnection? = null
+        return@withContext try {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                connectTimeout = 5000
+                readTimeout = 5000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(payload.toString())
+            }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    suspend fun registerUserCloud(
+        name: String,
+        email: String,
+        password: String,
+        avatarColorHex: Long,
+        favoriteLeague: League
+    ): Result<UserAccount> {
+        val cleanEmail = email.trim().lowercase()
+        val cleanName = name.trim()
+        if (cleanName.length < 2) return Result.failure(IllegalArgumentException("Digite seu nome ou apelido."))
+        if (!isValidEmail(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Digite um e-mail real e válido (ex: nome@gmail.com)."))
+        }
+        if (password.length < 6) return Result.failure(IllegalArgumentException("A senha deve ter pelo menos 6 caracteres."))
+
+        val uid = userIdFromEmail(cleanEmail)
+        val localExisting = getAllUsers().any { it.email.equals(cleanEmail, ignoreCase = true) }
+        val remoteExisting = fetchRemoteUser(uid) != null
+        if (localExisting || remoteExisting) {
+            return Result.failure(IllegalArgumentException("Já existe uma conta cadastrada com este e-mail. Use 'Entrar' ou 'Esqueci minha senha?'."))
+        }
+
+        val user = UserAccount(
+            id = uid,
+            name = cleanName,
+            email = cleanEmail,
+            password = hashPasswordSalted(password),
+            avatarColorHex = avatarColorHex,
+            favoriteLeague = favoriteLeague
+        )
+        upsertLocalUser(user)
+        prefs.edit().putString("current_user_id", user.id).apply()
+        pushRemoteUser(user)
+        return Result.success(user)
+    }
+
+    suspend fun loginUserCloud(email: String, password: String): Result<UserAccount> {
+        val cleanEmail = email.trim().lowercase()
+        if (!isValidEmail(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Digite um e-mail válido."))
+        }
+        val uid = userIdFromEmail(cleanEmail)
+        val remoteUser = fetchRemoteUser(uid)
+        if (remoteUser != null) {
+            if (!matchesPassword(remoteUser.password, password)) {
+                return Result.failure(IllegalArgumentException("Senha incorreta. Use 'Esqueci minha senha?' para redefinir."))
+            }
+            val localAvatar = getAllUsers().firstOrNull { it.id == remoteUser.id }?.avatarImagePath
+            val migrated = if (!remoteUser.password.startsWith("sha256s:")) {
+                remoteUser.copy(password = hashPasswordSalted(password), avatarImagePath = localAvatar)
+            } else {
+                remoteUser.copy(avatarImagePath = localAvatar)
+            }
+            upsertLocalUser(migrated)
+            if (!remoteUser.password.startsWith("sha256s:")) {
+                pushRemoteUser(migrated)
+            }
+            prefs.edit().putString("current_user_id", migrated.id).apply()
+            return Result.success(migrated)
+        }
+
+        val localResult = loginUser(cleanEmail, password)
+        localResult.onSuccess { localUser ->
+            pushRemoteUser(localUser)
+        }
+        return localResult
+    }
+
+    suspend fun resetPasswordCloud(email: String, accountName: String, newPassword: String): Result<UserAccount> {
+        val cleanEmail = email.trim().lowercase()
+        val cleanName = accountName.trim()
+        if (!isValidEmail(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Digite um e-mail válido."))
+        }
+        val uid = userIdFromEmail(cleanEmail)
+        val user = fetchRemoteUser(uid)
+            ?: getAllUsers().firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }
+            ?: return Result.failure(IllegalArgumentException("Nenhuma conta cadastrada com este e-mail."))
+
+        if (!user.name.trim().equals(cleanName, ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("Nome não confere com o cadastro desta conta."))
+        }
+        if (newPassword.length < 6) {
+            return Result.failure(IllegalArgumentException("A nova senha deve ter pelo menos 6 caracteres."))
+        }
+
+        val updated = user.copy(password = hashPasswordSalted(newPassword))
+        upsertLocalUser(updated)
+        pushRemoteUser(updated)
+        return Result.success(updated)
+    }
+
     fun logout() {
         prefs.edit().remove("current_user_id").apply()
     }

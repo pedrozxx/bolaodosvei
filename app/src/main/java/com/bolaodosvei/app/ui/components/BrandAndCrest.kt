@@ -49,12 +49,12 @@ fun BolaoLogoBadge(
         shape = CircleShape,
         color = Color(0xFF09090B),
         border = BorderStroke(
-            width = 1.dp,
+            width = 1.5.dp,
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.48f),
+                    Color(0xFFF59E0B).copy(alpha = 0.85f),
                     Color(0xFF27272A),
-                    Color.White.copy(alpha = 0.16f)
+                    Color(0xFF22C55E).copy(alpha = 0.75f)
                 )
             )
         ),

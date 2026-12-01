@@ -34,8 +34,8 @@ android {
         applicationId = "com.bolaodosvei.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.2.2"
+        versionCode = 6
+        versionName = "1.2.3"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -72,6 +72,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {

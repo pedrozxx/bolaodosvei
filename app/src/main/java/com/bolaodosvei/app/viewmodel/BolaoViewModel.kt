@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bolaodosvei.app.BuildConfig
 import com.bolaodosvei.app.data.AppRepository
 import com.bolaodosvei.app.data.AppUpdater
 import com.bolaodosvei.app.model.*
@@ -133,19 +134,23 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             refreshChat()
         }
         viewModelScope.launch {
-            val update = repository.checkLatestRelease(installedAppVersion())
-            if (update != null) {
+            val currentVer = installedAppVersion()
+            val update = repository.checkLatestRelease(currentVer)
+            if (update != null && isNewerVersion(update.latestVersion, currentVer)) {
                 _uiState.update { it.copy(availableUpdate = update) }
             }
         }
     }
 
-    private fun installedAppVersion(): String = try {
-        val app = getApplication<Application>()
-        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0.0"
-    } catch (_: Exception) {
-        "1.0.0"
-    }
+    private fun installedAppVersion(): String =
+        BuildConfig.VERSION_NAME.trim().ifBlank {
+            try {
+                val app = getApplication<Application>()
+                app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0.0"
+            } catch (_: Exception) {
+                "1.0.0"
+            }
+        }
 
     private fun buildRoomStatusText(roomCode: String, hasServer: Boolean, count: Int?): String {
         if (roomCode.isBlank()) {
@@ -472,26 +477,26 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Authentication ---
 
-    fun login(email: String, password: String): Result<UserAccount> {
-        val result = repository.loginUser(email, password)
+    suspend fun login(email: String, password: String): Result<UserAccount> {
+        val result = repository.loginUserCloud(email, password)
         result.onSuccess { user -> onUserAuthenticated(user) }
         return result
     }
 
-    fun register(
+    suspend fun register(
         name: String,
         email: String,
         password: String,
         avatarColorHex: Long,
         favoriteLeague: League
     ): Result<UserAccount> {
-        val result = repository.registerUser(name, email, password, avatarColorHex, favoriteLeague)
+        val result = repository.registerUserCloud(name, email, password, avatarColorHex, favoriteLeague)
         result.onSuccess { user -> onUserAuthenticated(user) }
         return result
     }
 
-    fun resetPassword(email: String, accountName: String, newPassword: String): Result<UserAccount> {
-        val result = repository.resetPassword(email, accountName, newPassword)
+    suspend fun resetPassword(email: String, accountName: String, newPassword: String): Result<UserAccount> {
+        val result = repository.resetPasswordCloud(email, accountName, newPassword)
         result.onSuccess {
             _uiState.update { it.copy(savedAccounts = repository.getSavedAccountSummaries()) }
         }
@@ -572,6 +577,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             showBanner("Perfil atualizado com sucesso")
             viewModelScope.launch {
+                if (repository.hasSyncServer()) {
+                    repository.pushRemoteUser(updatedUser)
+                }
                 val room = _uiState.value.roomState.roomCode
                 if (room.isNotBlank() && repository.hasSyncServer()) {
                     repository.pushUserBolaoToRoom(room, updatedUser, _uiState.value.userPredictions)

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -481,13 +482,33 @@ fun FriendsScreen(
                     )
                 }
                 if (roomState.isInRoom && ownerEntry != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Dono da sala: ${ownerEntry.name} • Transfere após 3 dias inativo",
-                        color = GoldAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = GoldAccent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WorkspacePremium,
+                                contentDescription = null,
+                                tint = GoldAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Dono: ${ownerEntry.name} • Transfere após 3 dias inativo",
+                                color = GoldAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

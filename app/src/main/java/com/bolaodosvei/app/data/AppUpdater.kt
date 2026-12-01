@@ -2,7 +2,11 @@ package com.bolaodosvei.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.bolaodosvei.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,14 +23,25 @@ object AppUpdater {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                withContext(Dispatchers.Main) {
+                    context.startActivity(settingsIntent)
+                }
+                return@withContext Result.failure(
+                    IllegalStateException("Ative 'Instalar apps desconhecidos' para o Bolão dos Véi e toque em Baixar novamente.")
+                )
+            }
+
             val outFile = File(context.cacheDir, "BolaoDosVei-update.apk")
             if (outFile.exists()) outFile.delete()
 
-            val appVersion = try {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
-            } catch (_: Exception) {
-                "1.0.0"
-            }
+            val appVersion = BuildConfig.VERSION_NAME.trim().ifBlank { "1.0.0" }
 
             conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -61,6 +76,17 @@ object AppUpdater {
             }
 
             onProgress(1f)
+
+            val isValidZipHeader = outFile.length() > 1_000_000L && outFile.inputStream().use { stream ->
+                val header = ByteArray(2)
+                stream.read(header) == 2 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte()
+            }
+            if (!isValidZipHeader) {
+                outFile.delete()
+                return@withContext Result.failure(
+                    IllegalStateException("O arquivo baixado não é um APK válido. Tente novamente.")
+                )
+            }
 
             val apkUri = FileProvider.getUriForFile(
                 context,
