@@ -862,12 +862,8 @@ class AppRepository(context: Context) {
                 val detail = typeObj?.optString("shortDetail", "") ?: ""
                 val clockVal = statusObj?.optDouble("clock", 0.0)?.toInt()?.div(60) ?: 0
 
-                val matchStatus = when {
-                    state == "in" && detail.contains("HT", true) -> MatchStatus.HALFTIME
-                    state == "in" -> MatchStatus.LIVE
-                    state == "post" -> MatchStatus.FINISHED
-                    else -> MatchStatus.SCHEDULED
-                }
+                // Sem o campo, vale o comportamento de antes (encerrado); adiado manda completed=false.
+                val matchStatus = espnMatchStatus(state, detail, completed = typeObj?.optBoolean("completed", true) ?: true)
 
                 // Convert ESPN UTC timestamp strictly to device's local timezone
                 val dateStr = event.optString("date", "")

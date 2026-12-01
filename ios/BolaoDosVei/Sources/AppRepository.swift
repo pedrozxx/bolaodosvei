@@ -799,16 +799,8 @@ final class AppRepository {
             let clockSec = (statusObj?["clock"] as? NSNumber)?.doubleValue ?? 0
             let clockMin = min(95, max(0, Int(clockSec) / 60))
 
-            let matchStatus: MatchStatus
-            if state == "in" && detail.localizedCaseInsensitiveContains("HT") {
-                matchStatus = .halftime
-            } else if state == "in" {
-                matchStatus = .live
-            } else if state == "post" {
-                matchStatus = .finished
-            } else {
-                matchStatus = .scheduled
-            }
+            // Sem o campo, vale o comportamento de antes (encerrado); adiado manda completed=false.
+            let matchStatus = espnMatchStatus(state: state, detail: detail, completed: (typeObj?["completed"] as? Bool) ?? true)
 
             let dateStr = (event["date"] as? String) ?? ""
             let parsedDate = parseEspnUtcDate(dateStr)

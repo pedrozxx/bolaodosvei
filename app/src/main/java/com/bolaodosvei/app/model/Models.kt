@@ -348,6 +348,17 @@ data class UserStats(
     val accuracyPercent: Int = 0
 )
 
+/**
+ * Status do jogo a partir da ESPN. "post" sozinho não quer dizer encerrado: jogo adiado ou cancelado vem
+ * como "post" com completed=false e placar 0x0, e antes virava FINISHED e pagava pontos. Igual em Models.swift.
+ */
+fun espnMatchStatus(state: String, detail: String, completed: Boolean): MatchStatus = when {
+    state == "in" && detail.contains("HT", ignoreCase = true) -> MatchStatus.HALFTIME
+    state == "in" -> MatchStatus.LIVE
+    state == "post" && completed -> MatchStatus.FINISHED
+    else -> MatchStatus.SCHEDULED
+}
+
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     if (prediction == null || match.status == MatchStatus.SCHEDULED) return 0
     val base = if (prediction.homeScore == match.homeScore && prediction.awayScore == match.awayScore) {
