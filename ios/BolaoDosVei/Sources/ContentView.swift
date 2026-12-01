@@ -298,20 +298,12 @@ private struct ThemePickerSection: View {
     @State private var query = ""
     @State private var leagueFilter: League? = .brasileirao
 
-    private struct LeagueFilter: Hashable {
-        let label: String
-        let league: League?
-    }
-
-    private let filters = [
-        LeagueFilter(label: "Brasileirão", league: .brasileirao), LeagueFilter(label: "Premier", league: .premierLeague),
-        LeagueFilter(label: "La Liga", league: .laLiga), LeagueFilter(label: "Champions", league: .championsLeague),
-        LeagueFilter(label: "Todos", league: nil)
-    ]
+    /// nil = Todos.
+    private let filters: [League?] = [.brasileirao, .premierLeague, .laLiga, .championsLeague, nil]
 
     /// Com busca digitada o filtro de liga não vale (como no Android), então nenhum chip fica marcado.
-    private func isChipOn(_ item: LeagueFilter) -> Bool {
-        query.trimmingCharacters(in: .whitespaces).isEmpty && leagueFilter == item.league
+    private func isChipOn(_ item: League?) -> Bool {
+        query.trimmingCharacters(in: .whitespaces).isEmpty && leagueFilter == item
     }
 
     private var visibleThemes: [AppThemePreset] {
@@ -332,11 +324,11 @@ private struct ThemePickerSection: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(filters, id: \.label) { item in
+                    ForEach(filters, id: \.self) { item in
                         Button {
-                            leagueFilter = item.league
+                            leagueFilter = item
                         } label: {
-                            Text(item.label)
+                            Text(item?.shortName ?? "Todos")
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(isChipOn(item) ? ObsidianTheme.onAccent : ObsidianTheme.textPrimary)
                                 .padding(.horizontal, 12)

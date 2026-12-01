@@ -193,18 +193,16 @@ private enum ClubPatternPainter {
             context.stroke(diamonds, with: .color(primary), lineWidth: 3.5 * px)
 
         case .stadiumLights:
-            let top = CGPoint(x: w * 0.15, y: h * 0.12)
-            let topR = max(w * 0.80, 1)
-            context.fill(
-                Path(ellipseIn: CGRect(x: top.x - topR, y: top.y - topR, width: topR * 2, height: topR * 2)),
-                with: .radialGradient(Gradient(colors: [primary, .clear]), center: top, startRadius: 0, endRadius: topR)
-            )
-            let bottom = CGPoint(x: w * 0.88, y: h * 0.85)
-            let bottomR = max(w * 0.72, 1)
-            context.fill(
-                Path(ellipseIn: CGRect(x: bottom.x - bottomR, y: bottom.y - bottomR, width: bottomR * 2, height: bottomR * 2)),
-                with: .radialGradient(Gradient(colors: [secondary, .clear]), center: bottom, startRadius: 0, endRadius: bottomR)
-            )
+            // Dois refletores: no alto à esquerda e embaixo à direita.
+            func glow(_ center: CGPoint, _ radius: CGFloat, _ color: Color) {
+                let r = max(radius, 1)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                    with: .radialGradient(Gradient(colors: [color, .clear]), center: center, startRadius: 0, endRadius: r)
+                )
+            }
+            glow(CGPoint(x: w * 0.15, y: h * 0.12), w * 0.80, primary)
+            glow(CGPoint(x: w * 0.88, y: h * 0.85), w * 0.72, secondary)
         }
     }
 

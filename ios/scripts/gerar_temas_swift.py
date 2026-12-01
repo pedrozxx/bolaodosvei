@@ -1,15 +1,14 @@
 """Gera ios/BolaoDosVei/Sources/ClubThemes.swift a partir de app/.../ui/theme/ClubThemes.kt.
 
-O Kotlin é a fonte: os 68 temas de clube (mais o padrão) (cores, liga, escudo da ESPN, mascote e padrão de fundo) saem dele sem
+O Kotlin é a fonte: os 68 temas de clube e o padrão (cores, liga, escudo da ESPN, mascote e padrão de fundo) saem dele sem
 cópia à mão. Rodar de novo quando o Android ganhar tema novo.
 """
-import io
 import re
 import sys
 
 KT = "app/src/main/java/com/bolaodosvei/app/ui/theme/ClubThemes.kt"
 OUT = "ios/BolaoDosVei/Sources/ClubThemes.swift"
-src = io.open(KT, encoding="utf-8").read()
+src = open(KT, encoding="utf-8").read()
 
 LEAGUE = {
     "BRASILEIRAO": ".brasileirao", "PREMIER_LEAGUE": ".premierLeague", "LA_LIGA": ".laLiga",
@@ -64,7 +63,7 @@ if len(themes) < 60:
 
 
 def preset(t):
-    mascot = f'"{t["mascot"]}"' if t["mascot"] else "nil"
+    mascot = f'"{t["mascot"]}"'
     return (
         f'        AppThemePreset(id: "{t["id"]}", name: "{t["name"]}", mascotName: "{t["mascotName"]}", '
         f'mascotAsset: {mascot}, pattern: .{t["pattern"]}, league: {t["league"]},\n'
@@ -127,6 +126,6 @@ enum ClubThemesCatalog {{
     }}
 }}
 """
-io.open(OUT, "w", encoding="utf-8", newline="\n").write(out)
+open(OUT, "w", encoding="utf-8", newline="\n").write(out)
 print(f"{len(themes)} temas + padrão; {sum(1 for t in themes if t['light'])} claros; "
       f"{len({t['mascot'] for t in themes if t['mascot']})} mascotes; padrões: {', '.join(camel(p) for p in patterns)}")
