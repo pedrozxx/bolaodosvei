@@ -28,6 +28,11 @@ class ShouldPollInBackgroundTest {
     @Test fun dadoComMaisDe30MinConsultaMesmoSemJogo() =
         assertTrue(shouldPollInBackground(emptyList(), tudoLigado, agora - 31 * 60_000, agora))
 
+    /** Todas as ligas desligadas no app: não há notificação para dar, nem com o dado velho. */
+    @Test fun todasAsLigasDesligadasNaoConsulta() = assertFalse(
+        shouldPollInBackground(emptyList(), NotificationSettings(League.entries.associateWith { false }), 0L, agora)
+    )
+
     @Test fun nuncaBuscouConsulta() = assertTrue(shouldPollInBackground(emptyList(), tudoLigado, 0L, agora))
 
     @Test fun jogoAoVivoConsulta() = assertTrue(shouldPollInBackground(listOf(jogo(MatchStatus.LIVE)), tudoLigado, agora, agora))

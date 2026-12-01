@@ -199,6 +199,7 @@ fun shouldPollInBackground(
     lastSuccessMillis: Long,
     nowMillis: Long
 ): Boolean {
+    if (League.entries.none { settings.isEnabled(it) }) return false // nenhuma liga ligada: nada a notificar
     if (nowMillis - lastSuccessMillis > BACKGROUND_MAX_DATA_AGE_MS) return true
     return matches.any { m ->
         settings.isEnabled(m.league) && (
