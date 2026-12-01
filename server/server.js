@@ -20,6 +20,10 @@ function isReservedKey(key) {
   return RESERVED_KEYS.has(key) || RESERVED_KEYS.has(key.toLowerCase());
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function hashPin(pin) {
   const salt = crypto.randomBytes(16).toString("hex");
   const digest = crypto.createHash("sha256").update(`${salt}:${pin}`).digest("hex");
@@ -99,7 +103,7 @@ function readJsonBody(req, res) {
         return;
       }
 
-      if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+      if (!isPlainObject(payload)) {
         res.writeHead(400);
         res.end(JSON.stringify({ error: "Payload deve ser um objeto JSON" }));
         resolve(null);
@@ -120,17 +124,18 @@ function createAppServer(options = {}) {
   const maxParticipantsPerRoom = options.maxParticipantsPerRoom ?? DEFAULT_MAX_PARTICIPANTS_PER_ROOM;
 
   function loadDb() {
+    if (!fs.existsSync(dataFile)) return { salas: {} };
     try {
-      if (fs.existsSync(dataFile)) {
-        const parsed = JSON.parse(fs.readFileSync(dataFile, "utf8"));
-        if (parsed && typeof parsed === "object" && parsed.salas && typeof parsed.salas === "object") {
-          return parsed;
-        }
-      }
+      const parsed = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+      if (isPlainObject(parsed) && isPlainObject(parsed.salas)) return parsed;
+      throw new Error('formato inesperado (falta o objeto "salas")');
     } catch (e) {
-      console.error("Erro ao ler banco:", e.message);
+      // Não sobe com banco vazio: a primeira escrita gravaria o vazio por cima do arquivo, e os apps
+      // tratariam "sala vazia" como verdade e apagariam o chat guardado no aparelho.
+      console.error(`Não foi possível ler ${dataFile}: ${e.message}`);
+      console.error("Nada foi alterado. Corrija ou mova o arquivo e inicie o servidor de novo.");
+      process.exit(1);
     }
-    return { salas: {} };
   }
 
   let saveQueue = Promise.resolve();
@@ -179,8 +184,13 @@ function createAppServer(options = {}) {
     return false;
   }
 
+  function getExistingRoom(room) {
+    const entry = Object.prototype.hasOwnProperty.call(db.salas, room) ? db.salas[room] : null;
+    return isPlainObject(entry) ? entry : null;
+  }
+
   function checkRoomPin(roomEntry, req, res) {
-    if (roomEntry && roomEntry.pinHash) {
+    if (isPlainObject(roomEntry) && roomEntry.pinHash) {
       const providedPin = getRequestPin(req);
       if (!providedPin || !verifyPin(providedPin, roomEntry.pinHash)) {
         res.writeHead(403);
@@ -192,12 +202,13 @@ function createAppServer(options = {}) {
   }
 
   function ensureRoomForWrite(room, req, res) {
-    if (Object.prototype.hasOwnProperty.call(db.salas, room)) {
-      const existing = db.salas[room];
+    const existing = getExistingRoom(room);
+    if (existing) {
       if (!checkRoomPin(existing, req, res)) return null;
       return existing;
     }
-    if (Object.keys(db.salas).length >= maxRooms) {
+    const alreadyHasKey = Object.prototype.hasOwnProperty.call(db.salas, room);
+    if (!alreadyHasKey && Object.keys(db.salas).length >= maxRooms) {
       res.writeHead(429);
       res.end(JSON.stringify({ error: "Limite máximo de salas atingido" }));
       return null;
@@ -212,7 +223,7 @@ function createAppServer(options = {}) {
     return created;
   }
 
-  return http.createServer(async (req, res) => {
+  async function handleRequest(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Room-Pin");
@@ -251,9 +262,11 @@ function createAppServer(options = {}) {
         res.end(JSON.stringify({ error: "Identificador inválido" }));
         return;
       }
-      const roomEntry = Object.prototype.hasOwnProperty.call(db.salas, room) ? db.salas[room] : null;
+      const roomEntry = getExistingRoom(room);
       if (!checkRoomPin(roomEntry, req, res)) return;
-      const participants = (roomEntry && roomEntry.participantes) || {};
+      const participants = (roomEntry && isPlainObject(roomEntry.participantes))
+        ? roomEntry.participantes
+        : {};
       res.writeHead(200);
       res.end(JSON.stringify(participants));
       return;
@@ -288,7 +301,7 @@ function createAppServer(options = {}) {
       const roomEntry = ensureRoomForWrite(room, req, res);
       if (!roomEntry) return;
 
-      if (!roomEntry.participantes || typeof roomEntry.participantes !== "object") {
+      if (!isPlainObject(roomEntry.participantes)) {
         roomEntry.participantes = {};
       }
       const isExistingParticipant = Object.prototype.hasOwnProperty.call(roomEntry.participantes, userId);
@@ -298,12 +311,18 @@ function createAppServer(options = {}) {
         return;
       }
 
+      const previousParticipant = isExistingParticipant ? roomEntry.participantes[userId] : undefined;
       roomEntry.participantes[userId] = payload;
 
       try {
         await saveDb(db);
       } catch (saveErr) {
         console.error("Erro ao salvar banco:", saveErr.message);
+        if (isExistingParticipant) {
+          roomEntry.participantes[userId] = previousParticipant;
+        } else {
+          delete roomEntry.participantes[userId];
+        }
         res.writeHead(500);
         res.end(JSON.stringify({ error: "Erro ao persistir dados" }));
         return;
@@ -324,7 +343,7 @@ function createAppServer(options = {}) {
         res.end(JSON.stringify({ error: "Identificador inválido" }));
         return;
       }
-      const roomEntry = Object.prototype.hasOwnProperty.call(db.salas, room) ? db.salas[room] : null;
+      const roomEntry = getExistingRoom(room);
       if (!checkRoomPin(roomEntry, req, res)) return;
       const chat = (roomEntry && Array.isArray(roomEntry.chat)) ? roomEntry.chat : [];
       res.writeHead(200);
@@ -355,28 +374,7 @@ function createAppServer(options = {}) {
       }
 
       const senderId = typeof payload.senderId === "string" ? payload.senderId.trim().slice(0, 128) : "";
-      const spamKey = senderId || `ip:${clientIp}`;
       const now = Date.now();
-      const lastSent = chatLastMessageAt.get(spamKey) || 0;
-      if (now - lastSent < chatCooldownMs) {
-        res.setHeader("Retry-After", String(Math.ceil(chatCooldownMs / 1000)));
-        res.writeHead(429);
-        res.end(JSON.stringify({ error: "Aguarde antes de enviar outra mensagem" }));
-        return;
-      }
-
-      const roomEntry = ensureRoomForWrite(room, req, res);
-      if (!roomEntry) return;
-
-      chatLastMessageAt.set(spamKey, now);
-      if (chatLastMessageAt.size > 5000) {
-        for (const [key, ts] of chatLastMessageAt) {
-          if (now - ts >= chatCooldownMs) {
-            chatLastMessageAt.delete(key);
-          }
-        }
-      }
-
       const message = {
         id: typeof payload.id === "string" && payload.id.trim()
           ? payload.id.trim().slice(0, 128)
@@ -389,10 +387,40 @@ function createAppServer(options = {}) {
         senderTitle: typeof payload.senderTitle === "string" ? payload.senderTitle.trim().slice(0, 80) : "",
         senderFlair: typeof payload.senderFlair === "string" ? payload.senderFlair.trim().slice(0, 80) : "",
         text: trimmedText,
-        timestampMillis: typeof payload.timestampMillis === "number" && Number.isFinite(payload.timestampMillis)
-          ? payload.timestampMillis
-          : now,
+        // O relógio do servidor manda: horário vindo do cliente fixava mensagem no fim do chat para sempre.
+        timestampMillis: now,
       };
+
+      const existingRoom = getExistingRoom(room);
+      if (existingRoom) {
+        if (!checkRoomPin(existingRoom, req, res)) return;
+        if (!Array.isArray(existingRoom.chat)) {
+          existingRoom.chat = [];
+        }
+        // Mesmo id = reenvio da mesma mensagem: não duplica (id repetido derruba a lista do chat nos apps).
+        // O mesmo id com outro conteúdo é recusado.
+        const existingMsg = existingRoom.chat.find((m) => m && m.id === message.id);
+        if (existingMsg) {
+          const isRetry = existingMsg.senderId === message.senderId && existingMsg.text === message.text;
+          res.writeHead(isRetry ? 200 : 422);
+          res.end(JSON.stringify(isRetry
+            ? { ok: true, count: existingRoom.chat.length }
+            : { error: "Id de mensagem já usado" }));
+          return;
+        }
+      }
+
+      const spamKey = senderId || `ip:${clientIp}`;
+      const lastSent = chatLastMessageAt.get(spamKey) || 0;
+      if (now - lastSent < chatCooldownMs) {
+        res.setHeader("Retry-After", String(Math.ceil(chatCooldownMs / 1000)));
+        res.writeHead(429);
+        res.end(JSON.stringify({ error: "Aguarde antes de enviar outra mensagem" }));
+        return;
+      }
+
+      const roomEntry = existingRoom || ensureRoomForWrite(room, req, res);
+      if (!roomEntry) return;
 
       if (!Array.isArray(roomEntry.chat)) {
         roomEntry.chat = [];
@@ -406,9 +434,20 @@ function createAppServer(options = {}) {
         await saveDb(db);
       } catch (saveErr) {
         console.error("Erro ao salvar banco:", saveErr.message);
+        // Sem isto, o reenvio acharia a mensagem na memória e responderia 200 sem nada no disco.
+        roomEntry.chat = roomEntry.chat.filter((m) => m !== message);
         res.writeHead(500);
         res.end(JSON.stringify({ error: "Erro ao persistir dados" }));
         return;
+      }
+
+      chatLastMessageAt.set(spamKey, now);
+      if (chatLastMessageAt.size > 5000) {
+        for (const [key, ts] of chatLastMessageAt) {
+          if (now - ts >= chatCooldownMs) {
+            chatLastMessageAt.delete(key);
+          }
+        }
       }
 
       res.writeHead(200);
@@ -418,6 +457,21 @@ function createAppServer(options = {}) {
 
     res.writeHead(404);
     res.end(JSON.stringify({ error: "Rota não encontrada" }));
+  }
+
+  return http.createServer(async (req, res) => {
+    // Rede de segurança: um erro inesperado vira 500 nesta requisição em vez de derrubar o processo.
+    try {
+      await handleRequest(req, res);
+    } catch (err) {
+      console.error("Erro inesperado:", err);
+      if (!res.headersSent) {
+        res.writeHead(500);
+        res.end(JSON.stringify({ error: "Erro interno" }));
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
   });
 }
 

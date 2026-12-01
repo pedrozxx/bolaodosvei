@@ -25,8 +25,12 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
+    /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
+    val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
     val standings: Map<League, List<StandingRow>> = emptyMap(),
+    /** Ligas cuja classificação veio da ESPN nesta sessão; as outras ainda mostram a tabela de exemplo. */
+    val liveStandingLeagues: Set<League> = emptySet(),
     val userPredictions: Map<String, Prediction> = emptyMap(),
     val participants: List<FriendBolao> = emptyList(),
     val roomState: RoomState = RoomState(),
@@ -157,7 +161,19 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRefreshing = true) }
             try {
                 val previousMatches = _uiState.value.matches.associateBy { it.id }
-                val allSchedule = repository.fetchScheduleMatches()
+                val allSchedule = repository.fetchScheduleMatches(previous = _uiState.value.upcomingMatches)
+                if (allSchedule == null) {
+                    // Falha não é "sem jogos": mantém os últimos placares na tela e avisa uma vez por queda.
+                    if (!_uiState.value.espnOffline) {
+                        showBanner(
+                            if (_uiState.value.matches.isEmpty()) "Sem conexão com a ESPN: não deu para carregar os jogos"
+                            else "Sem conexão com a ESPN: mostrando os últimos placares"
+                        )
+                    }
+                    _uiState.update { it.copy(espnOffline = true) }
+                    syncRoomNow()
+                    return@launch
+                }
                 val fetchedMatches = allSchedule.filter {
                     it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME
                 }
@@ -192,9 +208,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         matches = fetchedMatches,
                         upcomingMatches = allSchedule,
-                        standings = fetchedStandings,
+                        standings = state.standings + fetchedStandings,
+                        liveStandingLeagues = state.liveStandingLeagues + fetchedStandings.keys,
                         isRefreshing = false,
                         lastUpdated = currentTimeString(),
+                        espnOffline = false,
                         shopState = updatedShop,
                         dailyChallenges = computeDailyChallenges(state.currentUser?.id, fetchedMatches, state.userPredictions),
                         userStats = computeUserStats(allSchedule, state.userPredictions),
@@ -674,7 +692,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val todayPredCount = predictions.keys.count { it in todayIds }
         val sentChat = userId != null && repository.hasSentChatToday(userId)
         val hitToday = todayMatches.count { m ->
-            m.status != MatchStatus.SCHEDULED && calculatePredictionPoints(m, predictions[m.id]) >= 5
+            creditablePredictionPoints(m, predictions[m.id]) >= 5
         }
         return listOf(
             DailyChallenge(
@@ -698,7 +716,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             DailyChallenge(
                 id = "hit_1_result",
                 title = "Acerte 1 resultado ou cravada",
-                description = "Pontue em qualquer partida de hoje.",
+                description = "Pontue em uma partida encerrada hoje.",
                 rewardPoints = 15,
                 progress = if (hitToday > 0) 1 else 0,
                 target = 1,
@@ -802,7 +820,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedLeague = league) }
     }
 
-    fun savePrediction(matchId: String, homeScore: Int, awayScore: Int, isJoker: Boolean = false) {
+    fun savePrediction(matchId: String, homeScore: Int, awayScore: Int, isJoker: Boolean? = null) {
         val stateSnap = _uiState.value
         val user = stateSnap.currentUser ?: return
         val allKnownMatches = (stateSnap.upcomingMatches + stateSnap.matches).distinctBy { it.id }
@@ -814,11 +832,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
         val clampedHome = homeScore.coerceIn(0, 15)
         val clampedAway = awayScore.coerceIn(0, 15)
+        // null = só o placar mudou: mantém o Coringa que já estava no palpite (igual ao iOS)
+        val finalJoker = isJoker ?: stateSnap.userPredictions[matchId]?.isJoker ?: false
         val targetDayOffset = targetMatch?.dayOffset ?: 0
         val sameDayIds = allKnownMatches.filter { it.dayOffset == targetDayOffset }.map { it.id }.toSet()
 
         val updatedPreds = stateSnap.userPredictions.toMutableMap().apply {
-            if (isJoker) {
+            if (finalJoker) {
                 sameDayIds.forEach { id ->
                     val existing = this[id]
                     if (existing != null && existing.isJoker && id != matchId) {
@@ -826,7 +846,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            put(matchId, Prediction(matchId, clampedHome, clampedAway, isJoker))
+            put(matchId, Prediction(matchId, clampedHome, clampedAway, finalJoker))
         }
         repository.savePredictions(user.id, updatedPreds)
         _uiState.update { state ->
@@ -857,7 +877,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         showBanner(
-            if (isJoker) "Palpite Coringa 2x salvo: $clampedHome x $clampedAway"
+            if (finalJoker) "Palpite Coringa 2x salvo: $clampedHome x $clampedAway"
             else "Palpite salvo: $clampedHome x $clampedAway"
         )
 

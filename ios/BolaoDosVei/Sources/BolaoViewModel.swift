@@ -18,6 +18,8 @@ final class BolaoViewModel: ObservableObject {
     @Published var matches: [Match] = []
     @Published var upcomingMatches: [Match] = []
     @Published var standingsByLeague: [League: [StandingRow]] = [:]
+    /// Ligas cuja classificação veio da ESPN nesta sessão; as outras ainda mostram a tabela de exemplo.
+    @Published var liveStandingLeagues: Set<League> = []
     @Published var selectedLeague: League? = nil
     @Published var selectedStandingsLeague: League = .brasileirao
     @Published var selectedDayFilter: MatchDayFilter = .today
@@ -45,6 +47,9 @@ final class BolaoViewModel: ObservableObject {
     @Published var chatMessages: [ChatMessage] = []
     @Published var isSendingChat: Bool = false
     private var chatPollingTask: Task<Void, Never>?
+    private var liveUpdateTask: Task<Void, Never>?
+    /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
+    private var matchesFetchedAt: Date?
 
     // Feedback Banner
     @Published var bannerMessage: String?
@@ -83,10 +88,20 @@ final class BolaoViewModel: ObservableObject {
         chatMessages = repository.loadLocalChat(roomCode: savedRoom, currentUserId: user?.id)
         rebuildFriendsAndStats()
 
-        Task {
+        liveUpdateTask = Task {
             await refreshLiveData()
             if !savedRoom.isEmpty {
                 await syncRoom()
+            }
+            // Mesmo ritmo do Android (startLiveEngine): sala a cada 30 s, placares a cada 60 s.
+            // Só leitura, como lá: o laço não regrava o participante na sala nem baixa o chat
+            // (o chat tem o próprio polling enquanto a tela está aberta).
+            var tick = 0
+            while true {
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { break }
+                tick += 1
+                if tick % 2 == 0 { await refreshLiveData() }
+                await refreshRoomParticipants()
             }
         }
     }
@@ -260,21 +275,25 @@ final class BolaoViewModel: ObservableObject {
     // MARK: - Live Matches & Standings
 
     func refreshLiveData() async {
+        // Timer e "puxar para atualizar" podem coincidir: uma busca por vez, como no Android.
+        guard !isRefreshingMatches else { return }
         isRefreshingMatches = true
-        async let fetchedSchedule = repository.fetchScheduleMatches()
+        let previous = upcomingMatches
+        async let fetchedSchedule = repository.fetchScheduleMatches(previous: previous)
         async let fetchedStandings = repository.fetchStandings()
 
         let schedule = await fetchedSchedule
         let standings = await fetchedStandings
 
-        if !schedule.isEmpty {
+        // nil = ESPN sem resposta: a lista anterior fica na tela.
+        if let schedule, !schedule.isEmpty {
+            matchesFetchedAt = Date()
             upcomingMatches = schedule
             let todayOnly = schedule.filter { $0.dayOffset == 0 || $0.isLiveNow }
             matches = todayOnly.isEmpty ? schedule : todayOnly
         }
-        if !standings.isEmpty {
-            standingsByLeague = standings
-        }
+        standingsByLeague.merge(standings) { _, fresh in fresh }
+        liveStandingLeagues.formUnion(standings.keys)
 
         if let user = currentUser {
             shopState = repository.creditMatchPoints(userId: user.id, matches: upcomingMatches, predictions: predictions)
@@ -428,6 +447,17 @@ final class BolaoViewModel: ObservableObject {
         rebuildFriendsAndStats()
     }
 
+    /// Atualiza só a lista da sala. Se o usuário trocar ou sair da sala durante a busca,
+    /// a resposta da sala antiga é descartada (o Android faz o mesmo em syncRoomNow).
+    private func refreshRoomParticipants() async {
+        let room = roomCode
+        guard !room.isEmpty,
+              let fetched = await repository.fetchRoomParticipants(roomCode: room, currentUserId: currentUser?.id),
+              room == roomCode else { return }
+        friends = mergeFriendsWithCurrentUser(fetched)
+        syncStatusText = "Sala \(room) sincronizada (\(friends.count) participantes)"
+    }
+
     func syncRoom() async {
         guard !roomCode.isEmpty else {
             rebuildFriendsAndStats()
@@ -542,6 +572,7 @@ final class BolaoViewModel: ObservableObject {
         if next.count > 100 { next = Array(next.suffix(100)) }
         chatMessages = next
         repository.saveLocalChat(roomCode: roomCode, messages: next)
+        repository.markChatSentToday(userId: user.id)
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
@@ -606,27 +637,28 @@ final class BolaoViewModel: ObservableObject {
             friends = mergeFriendsWithCurrentUser(friends)
         }
 
+        // Mesma conta do Android (computeUserStats): lista na ordem do calendário, pontos sem o
+        // dobro do Coringa, e sequência atual contada do jogo mais recente para trás.
+        var seenIds = Set<String>()
+        let evaluatedMatches = (upcomingMatches.isEmpty ? matches : upcomingMatches)
+            .filter { seenIds.insert($0.id).inserted }
+            .filter { $0.status != .scheduled && predictions[$0.id] != nil }
+        let evaluated = evaluatedMatches.count
         var exact = 0
         var outcome = 0
-        var evaluated = 0
         var streak = 0
-        var maxStreak = 0
+        var streakBroken = false
 
-        for match in allMatches where match.status != .scheduled {
-            guard let pred = predictions[match.id] else { continue }
-            evaluated += 1
+        for match in evaluatedMatches.reversed() {
+            let pred = predictions[match.id]
             let pts = calculatePredictionPoints(match: match, prediction: pred)
-            if pts >= 10 {
-                exact += 1
+            let basePts = pred?.isJoker == true ? pts / 2 : pts
+            if basePts == 10 { exact += 1 }
+            if basePts >= 5 {
                 outcome += 1
-                streak += 1
-                maxStreak = max(maxStreak, streak)
-            } else if pts > 0 {
-                outcome += 1
-                streak += 1
-                maxStreak = max(maxStreak, streak)
+                if !streakBroken { streak += 1 }
             } else {
-                streak = 0
+                streakBroken = true
             }
         }
 
@@ -635,16 +667,22 @@ final class BolaoViewModel: ObservableObject {
             exactHits: exact,
             outcomeHits: outcome,
             totalEvaluated: evaluated,
-            currentStreak: maxStreak,
+            currentStreak: streak,
             accuracyPercent: accuracy
         )
 
         if let user = currentUser {
             let claimed = repository.loadClaimedChallenges(userId: user.id)
-            let todayIds = Set(matches.map(\.id))
+            // Desafio é diário: só conta jogo de hoje. Lista buscada ontem (app retomado depois da
+            // meia-noite) não conta até a próxima busca, senão os desafios de ontem pagariam de novo.
+            let fetchedToday = matchesFetchedAt.map { Calendar.current.isDateInToday($0) } ?? false
+            let todayMatches = fetchedToday ? matches.filter { $0.dayOffset == 0 } : []
+            let todayIds = Set(todayMatches.map(\.id))
             let todayPredCount = predictions.keys.filter { todayIds.contains($0) }.count
-            let sentChatCount = chatMessages.filter(\.isCurrentUser).count
-            let hitCount = outcome
+            let sentChatToday = repository.hasSentChatToday(userId: user.id)
+            let hitCount = todayMatches.filter {
+                $0.status == .finished && calculatePredictionPoints(match: $0, prediction: predictions[$0.id]) >= 5
+            }.count
 
             dailyChallenges = [
                 DailyChallenge(
@@ -661,14 +699,14 @@ final class BolaoViewModel: ObservableObject {
                     title: "Mande uma mensagem no chat",
                     description: "Participe da resenha da sala no bate-papo.",
                     rewardPoints: 5,
-                    progress: min(1, sentChatCount),
+                    progress: sentChatToday ? 1 : 0,
                     target: 1,
                     claimed: claimed.contains("daily_chat_1")
                 ),
                 DailyChallenge(
                     id: "daily_hit_1",
                     title: "Acerte 1 resultado ou cravada",
-                    description: "Pontue em pelo menos uma partida encerrada/ao vivo.",
+                    description: "Pontue em pelo menos uma partida encerrada hoje.",
                     rewardPoints: 15,
                     progress: min(1, hitCount),
                     target: 1,

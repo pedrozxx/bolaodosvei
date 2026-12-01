@@ -1,5 +1,6 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -68,8 +69,8 @@ fun FriendsScreen(
 
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    var codeInput by remember(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
-    var pinInput by remember(roomPin) { mutableStateOf(roomPin) }
+    var codeInput by rememberSaveable(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
+    var pinInput by rememberSaveable(roomPin) { mutableStateOf(roomPin) }
     var duelFriend by remember { mutableStateOf<FriendBolao?>(null) }
 
     val ranked = remember(participants, matches) {
@@ -499,8 +500,8 @@ fun FriendsScreen(
                                 text = "#${index + 1}",
                                 color = when (index) {
                                     0 -> GoldAccent
-                                    1 -> Color(0xFFD1D5DB)
-                                    2 -> Color(0xFFCD7F32)
+                                    1 -> if (activeTheme.isLightTheme) Color(0xFF4B5563) else Color(0xFFD1D5DB)
+                                    2 -> if (activeTheme.isLightTheme) Color(0xFF9A3412) else Color(0xFFCD7F32)
                                     else -> activeTheme.textSecondaryColor
                                 },
                                 fontSize = 13.sp,
@@ -708,6 +709,7 @@ private fun WeeklyPodiumBento(
     topThree: List<Pair<FriendBolao, Int>>
 ) {
     val activeTheme = LocalBolaoTheme.current
+    val goldGlowColor = GoldAccent
     val first = topThree.getOrNull(0)
     val second = topThree.getOrNull(1)
     val third = topThree.getOrNull(2)
@@ -724,7 +726,7 @@ private fun WeeklyPodiumBento(
                 .drawWithCache {
                     val glow = Brush.radialGradient(
                         colors = listOf(
-                            GoldAccent.copy(alpha = 0.16f),
+                            goldGlowColor.copy(alpha = 0.16f),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.5f, size.height * 0.15f),
@@ -878,6 +880,8 @@ private fun PodiumColumn(
 @Composable
 private fun LastWeekRecapCard(lastWeekResult: LastWeekResult?) {
     val activeTheme = LocalBolaoTheme.current
+    val emeraldBleedColor = EmeraldAccent
+    val goldBleedColor = GoldAccent
     var expanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -897,8 +901,8 @@ private fun LastWeekRecapCard(lastWeekResult: LastWeekResult?) {
                 .drawWithCache {
                     val bleed = Brush.radialGradient(
                         colors = listOf(
-                            EmeraldAccent.copy(alpha = 0.14f),
-                            GoldAccent.copy(alpha = 0.08f),
+                            emeraldBleedColor.copy(alpha = 0.14f),
+                            goldBleedColor.copy(alpha = 0.08f),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.12f, size.height * 0.2f),
@@ -1079,6 +1083,8 @@ private fun X1DuelDialog(
     onDismiss: () -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
+    val emeraldGlowColor = EmeraldAccent
+    val goldGlowColor = GoldAccent
     val myExactHits = remember(matches, me.predictions) {
         matches.count { m ->
             val pts = calculatePredictionPoints(m, me.predictions[m.id])
@@ -1113,12 +1119,12 @@ private fun X1DuelDialog(
                     .fillMaxWidth()
                     .drawWithCache {
                         val leftGlow = Brush.radialGradient(
-                            colors = listOf(EmeraldAccent.copy(alpha = 0.16f), Color.Transparent),
+                            colors = listOf(emeraldGlowColor.copy(alpha = 0.16f), Color.Transparent),
                             center = Offset(size.width * 0.18f, size.height * 0.14f),
                             radius = size.width * 0.45f
                         )
                         val rightGlow = Brush.radialGradient(
-                            colors = listOf(GoldAccent.copy(alpha = 0.16f), Color.Transparent),
+                            colors = listOf(goldGlowColor.copy(alpha = 0.16f), Color.Transparent),
                             center = Offset(size.width * 0.82f, size.height * 0.14f),
                             radius = size.width * 0.45f
                         )

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,7 +57,7 @@ fun ChatScreen(
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
     LaunchedEffect(messages.size) {
@@ -346,7 +347,7 @@ private fun ChatBubbleItem(message: ChatMessage) {
                         ) {
                             Text(
                                 text = message.senderTitle,
-                                color = if (activeTheme.isLightTheme) Color(0xFF047857) else EmeraldAccent,
+                                color = EmeraldAccent,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -360,7 +361,7 @@ private fun ChatBubbleItem(message: ChatMessage) {
                         ) {
                             Text(
                                 text = message.senderFlair,
-                                color = if (activeTheme.isLightTheme) Color(0xFFB45309) else GoldAccent,
+                                color = GoldAccent,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)

@@ -27,5 +27,5 @@ You are `@android-data`, an execution worker in the Bolao dos Vei agent team.
 3. Never install dependencies, push, deploy, delete user data, or invent test results.
 
 ## Done Means
-- Run `& "C:\Gradle\gradle-8.13\bin\gradle.bat" assembleDebug` and confirm exit code `0`.
+- Run `.\gradlew.bat assembleDebug` and confirm exit code `0`.
 - Report to `@verifier` with: exact files edited (paths + 1-based line numbers), summary of changes, and the last 20 lines of the Gradle build output.

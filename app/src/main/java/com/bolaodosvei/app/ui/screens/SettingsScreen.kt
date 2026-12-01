@@ -1,5 +1,9 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +24,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +70,7 @@ fun SettingsScreen(
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
-    var currentTab by remember { mutableStateOf(SettingsTab.THEMES) }
+    var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
@@ -183,8 +188,8 @@ private fun ThemesPickerSection(
     onSelectTheme: (AppThemePreset) -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    var filter by remember { mutableStateOf(ThemeFilter.BRASILEIRAO) }
-    var searchQuery by remember { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(ThemeFilter.BRASILEIRAO) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val filteredThemes = remember(filter, searchQuery) {
         val base = when (filter) {
@@ -511,9 +516,9 @@ private fun EditProfileSection(
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
 
-    var name by remember(user.id, user.name) { mutableStateOf(user.name) }
-    var selectedColor by remember(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
-    var selectedLeague by remember(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
+    var name by rememberSaveable(user.id, user.name) { mutableStateOf(user.name) }
+    var selectedColor by rememberSaveable(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
+    var selectedLeague by rememberSaveable(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -522,13 +527,14 @@ private fun EditProfileSection(
         uri?.let(onUpdateProfilePhoto)
     }
 
+    // Nome de cada cor para o TalkBack (a cor sozinha não diz nada a quem não a vê).
     val badgeColors = listOf(
-        0xFF00C853L,
-        0xFFFFD600L,
-        0xFF3B82F6L,
-        0xFFEF4444L,
-        0xFFA855F7L,
-        0xFFF97316L
+        0xFF00C853L to "verde",
+        0xFFFFD600L to "amarelo",
+        0xFF3B82F6L to "azul",
+        0xFFEF4444L to "vermelho",
+        0xFFA855F7L to "roxo",
+        0xFFF97316L to "laranja"
     )
 
     LazyColumn(
@@ -614,7 +620,7 @@ private fun EditProfileSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                badgeColors.forEach { hex ->
+                                badgeColors.forEach { (hex, colorName) ->
                                     val chosen = hex == selectedColor
                                     Box(
                                         modifier = Modifier
@@ -626,7 +632,8 @@ private fun EditProfileSection(
                                                 color = if (chosen) ctaBg else Color.Transparent,
                                                 shape = CircleShape
                                             )
-                                            .clickable { selectedColor = hex }
+                                            .selectable(selected = chosen, role = Role.RadioButton) { selectedColor = hex }
+                                            .semantics { contentDescription = "Cor $colorName" }
                                     )
                                 }
                             }

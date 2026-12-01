@@ -24,7 +24,7 @@
 ## 3. Verification Commands (Proof of Work)
 - **Android compile & APK build**:
   ```powershell
-  & "C:\Gradle\gradle-8.13\bin\gradle.bat" assembleDebug
+  .\gradlew.bat assembleDebug
   ```
 - **Update root APK (only after `assembleDebug` exits 0)**:
   ```powershell
@@ -41,14 +41,14 @@ User talks **only** to `@coordinator`. Workers report to `@verifier`.
 | Agent | Role / Model Policy | OWNS | MUST NOT TOUCH | DONE MEANS |
 | :--- | :--- | :--- | :--- | :--- |
 | `@coordinator` | Planner & Judge (Gemini 4 Neon; plans first, `/grill-me` locks details) | Planning, task split, final merge approval | Direct bulk edits when workers are assigned | All tracks verified by `@verifier` with passing logs |
-| `@android-data` | Worker (Gemini 4 Neon `high`) | `app/src/main/java/com/bolaodosvei/app/data/**`, `app/src/main/java/com/bolaodosvei/app/model/**`, `app/src/main/java/com/bolaodosvei/app/viewmodel/**`, `app/src/main/java/com/bolaodosvei/app/notifications/**` | `app/src/main/java/com/bolaodosvei/app/ui/**`, `app/src/main/res/**`, `server/**`, `build.gradle.kts` | `gradle.bat assembleDebug` & unit tests exit 0; data/ViewModel contracts intact |
-| `@android-ui` | Worker (Gemini 4 Neon `high`) | `app/src/main/java/com/bolaodosvei/app/MainActivity.kt`, `app/src/main/java/com/bolaodosvei/app/ui/**`, `app/src/main/res/**` | `app/src/main/java/com/bolaodosvei/app/data/**`, `app/src/main/java/com/bolaodosvei/app/model/**`, `app/src/main/java/com/bolaodosvei/app/viewmodel/**`, `server/**` | `gradle.bat assembleDebug` exits 0; all resources & Compose screens compile |
+| `@android-data` | Worker (Gemini 4 Neon `high`) | `app/src/main/java/com/bolaodosvei/app/data/**`, `app/src/main/java/com/bolaodosvei/app/model/**`, `app/src/main/java/com/bolaodosvei/app/viewmodel/**`, `app/src/main/java/com/bolaodosvei/app/notifications/**` | `app/src/main/java/com/bolaodosvei/app/ui/**`, `app/src/main/res/**`, `server/**`, `build.gradle.kts` | `.\gradlew.bat testDebugUnitTest assembleDebug` exits 0; data/ViewModel contracts intact |
+| `@android-ui` | Worker (Gemini 4 Neon `high`) | `app/src/main/java/com/bolaodosvei/app/MainActivity.kt`, `app/src/main/java/com/bolaodosvei/app/ui/**`, `app/src/main/res/**` | `app/src/main/java/com/bolaodosvei/app/data/**`, `app/src/main/java/com/bolaodosvei/app/model/**`, `app/src/main/java/com/bolaodosvei/app/viewmodel/**`, `server/**` | `.\gradlew.bat assembleDebug` exits 0; all resources & Compose screens compile |
 | `@sync-server` | Worker (Gemini 4 Neon `high`) | `server/**` | `app/**`, `*.gradle.kts`, `BolaoDosVei.apk` | `node --check server/server.js` & `node --test` exit 0; REST contract matches `AppRepository.kt` |
 | `@verifier` | Independent Goldfish Checker (**Gemini 4 Carbon `medium`**; NEVER edits) | Read-only audit across entire repo | **ALL FILES (read-only)** | Re-opens every cited file, reruns build/tests, pastes last 20 lines, PASS or REJECT (max 2 rounds) |
 
 ## 5. Verifier Protocol
 1. Open every file and 1-based line range cited by workers.
-2. Rerun `C:\Gradle\gradle-8.13\bin\gradle.bat assembleDebug` (if `app/` changed) and `node --check server/server.js` (if `server/` changed).
+2. Rerun `.\gradlew.bat assembleDebug` (if `app/` changed) and `node --check server/server.js` (if `server/` changed).
 3. Paste the **last 20 lines** of each command output verbatim.
 4. Reject any metric, line number, or claim without a verified file read or command behind it.
 5. **Max 2 reject rounds**: if issues remain after round 2, escalate directly to `@coordinator` / user with the exact remaining failures.

@@ -12,3 +12,5 @@ ios/BolaoDosVei/*.xcodeproj/
 ios/BolaoDosVei/*.ipa
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc

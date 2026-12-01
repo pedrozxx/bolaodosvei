@@ -525,10 +525,14 @@ private struct BolaoMatchesView: View {
                     .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                 } else {
                     ForEach(filteredMatches) { match in
+                        let table = match.league.isRoundRobin && viewModel.liveStandingLeagues.contains(match.league)
+                            ? (viewModel.standingsByLeague[match.league] ?? []) : []
                         MatchBentoCard(
                             match: match,
                             oracle: viewModel.oracle(for: match),
                             accent: viewModel.selectedTheme.accentColor,
+                            homeStanding: table.row(for: match.homeTeam),
+                            awayStanding: table.row(for: match.awayTeam),
                             savedPrediction: viewModel.predictions[match.id],
                             onSave: { h, a in
                                 viewModel.savePrediction(matchId: match.id, homeScore: h, awayScore: a)
@@ -561,6 +565,8 @@ private struct MatchBentoCard: View {
     let match: Match
     let oracle: MatchOracle
     let accent: Color
+    let homeStanding: StandingRow?
+    let awayStanding: StandingRow?
     let savedPrediction: Prediction?
     let onSave: (Int, Int) -> Void
     let onToggleJoker: () -> Void
@@ -610,7 +616,7 @@ private struct MatchBentoCard: View {
             }
 
             HStack(spacing: 10) {
-                TeamColumn(team: match.homeTeam)
+                TeamColumn(team: match.homeTeam, standing: homeStanding)
                 VStack(spacing: 4) {
                     if match.status == .scheduled {
                         Text("VS")
@@ -628,7 +634,7 @@ private struct MatchBentoCard: View {
                     }
                 }
                 .frame(minWidth: 68)
-                TeamColumn(team: match.awayTeam)
+                TeamColumn(team: match.awayTeam, standing: awayStanding)
             }
 
             // 3-Segment Match Oracle Probability Pill
@@ -772,6 +778,7 @@ private struct MatchOraclePill: View {
 
 private struct TeamColumn: View {
     let team: TeamInfo
+    var standing: StandingRow? = nil
 
     var body: some View {
         VStack(spacing: 6) {
@@ -780,6 +787,13 @@ private struct TeamColumn: View {
                 .font(.caption.weight(.semibold))
                 .foregroundColor(ObsidianTheme.textPrimary)
                 .lineLimit(1)
+            if let standing {
+                Text("\(standing.position)º · \(standing.points) pts")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundColor(ObsidianTheme.textSecondary)
+                    .lineLimit(1)
+                    .accessibilityLabel("\(standing.position)º lugar, \(standing.points) pontos")
+            }
         }
         .frame(maxWidth: .infinity)
     }

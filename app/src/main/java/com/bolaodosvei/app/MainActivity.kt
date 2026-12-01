@@ -1,5 +1,10 @@
 package com.bolaodosvei.app
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -245,6 +250,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     color = activeTheme.accentColor,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        // Lido pelo TalkBack ao aparecer: é onde o app explica, por exemplo, por que recusou o Coringa.
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                         .clickable { viewModel.dismissBanner() }
                                 ) {
                                     Text(
@@ -269,7 +276,6 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         MainTab.BOLAO -> MatchesAndPredictionsScreen(
                             matches = state.matches,
                             upcomingMatches = state.upcomingMatches,
-                            standings = state.standings,
                             userPredictions = state.userPredictions,
                             participants = state.participants,
                             selectedLeagueFilter = bolaoLeagueFilter,
@@ -277,7 +283,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             isRefreshing = state.isRefreshing,
                             onRefresh = { viewModel.refreshLiveData() },
                             onSavePrediction = { id, h, a -> viewModel.savePrediction(id, h, a) },
-                            onToggleJoker = { matchId -> viewModel.toggleJoker(matchId) }
+                            onToggleJoker = { matchId -> viewModel.toggleJoker(matchId) },
+                            espnOffline = state.espnOffline,
+                            standings = state.standings.filterKeys { it in state.liveStandingLeagues && it.isRoundRobin }
                         )
                         MainTab.TABELAS -> StandingsScreen(
                             selectedLeague = state.selectedLeague,
@@ -411,7 +419,11 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             Surface(
                                 shape = CircleShape,
                                 color = if (selected) pillBg else Color.Transparent,
-                                modifier = Modifier.clickable { currentTab = tab }
+                                modifier = Modifier.selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = { currentTab = tab }
+                                )
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -423,7 +435,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     Box {
                                         Icon(
                                             imageVector = tab.icon,
-                                            contentDescription = tab.label,
+                                            contentDescription = if (selected) null else tab.label,
                                             tint = if (selected) pillFg else activeTheme.textSecondaryColor,
                                             modifier = Modifier.size(19.dp)
                                         )

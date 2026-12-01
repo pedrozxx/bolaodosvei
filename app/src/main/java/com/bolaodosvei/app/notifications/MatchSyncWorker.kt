@@ -25,7 +25,7 @@ class MatchSyncWorker(
             val repository = AppRepository(applicationContext)
             val notificationManager = MatchNotificationManager(applicationContext)
             val settings = repository.loadNotificationSettings()
-            val matches = repository.fetchLiveMatches()
+            val matches = repository.fetchScheduleMatches() ?: return Result.retry()
 
             val prefs = applicationContext.getSharedPreferences("bolao_worker_prefs", Context.MODE_PRIVATE)
             val todayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
