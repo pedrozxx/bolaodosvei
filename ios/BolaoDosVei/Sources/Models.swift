@@ -243,19 +243,6 @@ struct Prediction: Codable, Hashable {
     }
 }
 
-/// Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em
-/// memória (app que ainda não atualizou) deixava palpitar com o jogo rolando. Igual em Models.kt.
-func isPredictionLocked(match: Match, now: Date = Date()) -> Bool {
-    match.status != .scheduled || (match.kickoffDate.map { now >= $0 } ?? false)
-}
-
-/// Coringa é um por dia. Se o do dia já está num jogo que começou, ele não muda de lugar: aquele jogo pode já ter
-/// pago o 2x na loja (o crédito não volta atrás), e pôr o Coringa em outro jogo do dia pagaria duas vezes.
-/// Devolve o jogo que segura o Coringa, ou nil se ele pode ir para `targetId`. Igual em Models.kt.
-func lockedJokerOfDay(targetId: String, sameDay: [Match], predictions: [String: Prediction], now: Date = Date()) -> Match? {
-    sameDay.first { $0.id != targetId && predictions[$0.id]?.isJoker == true && isPredictionLocked(match: $0, now: now) }
-}
-
 /// Exact parity with Android `calculatePredictionPoints`:
 /// - 10 pts: exact scoreline
 /// - 7 pts: correct outcome + exact goal difference
@@ -290,6 +277,19 @@ func creditablePredictionPoints(match: Match, prediction: Prediction?) -> Int {
 }
 
 // MARK: - User, Friends & Stats
+
+/// Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em
+/// memória (app que ainda não atualizou) deixava palpitar com o jogo rolando. Igual em Models.kt.
+func isPredictionLocked(match: Match, now: Date = Date()) -> Bool {
+    match.status != .scheduled || (match.kickoffDate.map { now >= $0 } ?? false)
+}
+
+/// Coringa é um por dia. Se o do dia já está num jogo que começou, ele não muda de lugar: aquele jogo pode já ter
+/// pago o 2x na loja (o crédito não volta atrás), e pôr o Coringa em outro jogo do dia pagaria duas vezes.
+/// Devolve o jogo que segura o Coringa, ou nil se ele pode ir para `targetId`. Igual em Models.kt.
+func lockedJokerOfDay(targetId: String, sameDay: [Match], predictions: [String: Prediction], now: Date = Date()) -> Match? {
+    sameDay.first { $0.id != targetId && predictions[$0.id]?.isJoker == true && isPredictionLocked(match: $0, now: now) }
+}
 
 struct UserAccount: Identifiable, Codable, Hashable {
     let id: String
