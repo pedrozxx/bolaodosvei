@@ -621,7 +621,8 @@ private struct MatchBentoCard: View {
                         .font(.caption2.weight(.bold).monospacedDigit())
                         .foregroundColor(ObsidianTheme.crimson)
                 } else if match.status == .finished {
-                    Text("ENCERRADO")
+                    // Nos anteriores, de qual dia é (como no Android).
+                    Text(match.dayOffset < 0 ? "ENCERRADO · \(match.dateLabel)" : "ENCERRADO")
                         .font(.caption2.weight(.bold))
                         .foregroundColor(ObsidianTheme.textSecondary)
                 } else {
