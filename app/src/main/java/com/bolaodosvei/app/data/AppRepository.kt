@@ -1498,7 +1498,8 @@ class AppRepository(context: Context) {
                         isLiveApi = true,
                         dayOffset = dayOffset,
                         dateLabel = dateLabel,
-                        kickoffEpochMillis = parsedDate?.time ?: 0L
+                        // Horário provisório da ESPN (timeValid=false) não serve para travar: decide o status.
+                        kickoffEpochMillis = if (comp.optBoolean("timeValid", true)) parsedDate?.time ?: 0L else 0L
                     )
                 )
             }

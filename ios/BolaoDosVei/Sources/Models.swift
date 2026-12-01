@@ -243,18 +243,18 @@ struct Prediction: Codable, Hashable {
     }
 }
 
-/// Exact parity with Android `calculatePredictionPoints`:
-/// - 10 pts: exact scoreline
-/// - 7 pts: correct outcome + exact goal difference
-/// - 5 pts: correct outcome (win/draw/loss)
-/// - 0 pts: miss or match still scheduled
-/// - x2 multiplier when `prediction.isJoker` is true
 /// Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em
 /// memória (app que ainda não atualizou) deixava palpitar com o jogo rolando. Igual em Models.kt.
 func isPredictionLocked(match: Match, now: Date = Date()) -> Bool {
     match.status != .scheduled || (match.kickoffDate.map { now >= $0 } ?? false)
 }
 
+/// Exact parity with Android `calculatePredictionPoints`:
+/// - 10 pts: exact scoreline
+/// - 7 pts: correct outcome + exact goal difference
+/// - 5 pts: correct outcome (win/draw/loss)
+/// - 0 pts: miss or match still scheduled
+/// - x2 multiplier when `prediction.isJoker` is true
 func calculatePredictionPoints(match: Match, prediction: Prediction?) -> Int {
     guard let prediction = prediction, match.status != .scheduled else {
         return 0
