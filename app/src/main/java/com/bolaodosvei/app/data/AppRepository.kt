@@ -743,9 +743,12 @@ class AppRepository(context: Context) {
             }.awaitAll()
         }
         if (results.all { it == null }) return@withContext null
+        val all = results.filterNotNull().flatten()
         PastMatches(
-            matches = results.filterNotNull().flatten().filter { it.status == MatchStatus.FINISHED }.distinctBy { it.id },
-            complete = results.none { it == null }
+            matches = all.filter { it.status == MatchStatus.FINISHED }.distinctBy { it.id },
+            // Jogo de ontem ainda ao vivo (prorrogação depois da meia-noite) termina mais tarde: a carga não conta
+            // como completa, senão ele só seria creditado no dia seguinte.
+            complete = results.none { it == null } && all.none { it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }
         )
     }
 

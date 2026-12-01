@@ -325,9 +325,9 @@ private struct BolaoMatchesView: View {
 
     private var emptyMessage: String {
         guard viewModel.selectedDayFilter == .past else { return "Nenhum jogo encontrado para este filtro." }
-        return viewModel.isLoadingPastMatches
-            ? "Carregando os últimos 7 dias…"
-            : "Nenhum palpite seu em jogos dos últimos 7 dias."
+        if viewModel.isLoadingPastMatches { return "Carregando os últimos 7 dias…" }
+        if viewModel.pastMatches == nil { return "Não deu para carregar os jogos anteriores (sem conexão com a ESPN)." }
+        return "Nenhum palpite seu em jogos dos últimos 7 dias."
     }
 
     private var filteredMatches: [Match] {

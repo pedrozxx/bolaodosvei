@@ -126,6 +126,8 @@ final class BolaoViewModel: ObservableObject {
             chatMessages = repository.loadLocalChat(roomCode: roomCode, currentUserId: user.id)
             rebuildFriendsAndStats()
             Task { await syncRoom() }
+            pastMatchesDay = nil // os anteriores carregados eram de outra conta (ou de ninguém)
+            loadPastMatches()
         case .failure(let err):
             authError = err.localizedDescription
         }
@@ -154,6 +156,8 @@ final class BolaoViewModel: ObservableObject {
             chatMessages = repository.loadLocalChat(roomCode: roomCode, currentUserId: user.id)
             rebuildFriendsAndStats()
             Task { await syncRoom() }
+            pastMatchesDay = nil // os anteriores carregados eram de outra conta (ou de ninguém)
+            loadPastMatches()
         case .failure(let err):
             authError = err.localizedDescription
         }
@@ -162,6 +166,7 @@ final class BolaoViewModel: ObservableObject {
     func logout() {
         chatPollingTask?.cancel()
         repository.logout()
+        pastMatchesDay = nil
         currentUser = nil
         predictions = [:]
         shopState = UserShopState()
@@ -208,10 +213,13 @@ final class BolaoViewModel: ObservableObject {
         if isLoadingPastMatches { return }
         if let day = pastMatchesDay, Calendar.current.isDateInToday(day) { return }
         isLoadingPastMatches = true
+        let startedAt = Date() // antes da busca: uma busca que atravessa a meia-noite não marca o dia seguinte
         Task {
             if let past = await repository.fetchPastMatches() {
                 pastMatches = past.matches
-                if past.complete { pastMatchesDay = Date() }
+                // Dia marcado só com a carga completa e com alguém para creditar: quem entra na conta depois
+                // da primeira carga ainda recebe os pontos hoje.
+                if past.complete, currentUser != nil { pastMatchesDay = startedAt }
                 if let user = currentUser {
                     shopState = repository.creditMatchPoints(userId: user.id, matches: past.matches, predictions: predictions)
                 }
