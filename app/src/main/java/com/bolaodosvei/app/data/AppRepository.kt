@@ -862,8 +862,9 @@ class AppRepository(context: Context) {
                 val detail = typeObj?.optString("shortDetail", "") ?: ""
                 val clockVal = statusObj?.optDouble("clock", 0.0)?.toInt()?.div(60) ?: 0
 
-                // Sem o campo, vale o comportamento de antes (encerrado); adiado manda completed=false.
-                val matchStatus = espnMatchStatus(state, detail, completed = typeObj?.optBoolean("completed", true) ?: true)
+                // Sem o campo, não está confirmado: o crédito na loja não volta atrás, então "não sei" não pode virar
+                // encerrado 0x0. A ESPN manda completed=true no encerrado e false no adiado.
+                val matchStatus = espnMatchStatus(state, detail, completed = typeObj?.optBoolean("completed", false) ?: false)
 
                 // Convert ESPN UTC timestamp strictly to device's local timezone
                 val dateStr = event.optString("date", "")
