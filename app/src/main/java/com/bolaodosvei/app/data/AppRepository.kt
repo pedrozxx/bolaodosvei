@@ -926,7 +926,8 @@ class AppRepository(context: Context) {
                         dayOffset = dayOffset,
                         dateLabel = dateLabel,
                         // Horário provisório da ESPN (timeValid=false) não serve para travar: decide o status.
-                        kickoffEpochMillis = if (comp.optBoolean("timeValid", true)) parsedDate?.time ?: 0L else 0L
+                        kickoffEpochMillis = if (comp.optBoolean("timeValid", true)) parsedDate?.time ?: 0L else 0L,
+                        postponed = state == "post" && typeObj?.optBoolean("completed", false) != true
                     )
                 )
             }

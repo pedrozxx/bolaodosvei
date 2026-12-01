@@ -4,12 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Coringa é um por dia e não sai de um jogo que a ESPN deu como começado: o crédito do 2x não volta atrás. */
+/**
+ * Coringa é um por dia e não sai de um jogo que já começou: o crédito do 2x não volta atrás, e trocar de lugar
+ * vendo o jogo rolar não vale. Só o jogo que a ESPN diz que foi adiado solta o Coringa.
+ */
 class LockedJokerOfDayTest {
 
     private val agora = 1_764_612_000_000L
 
-    private fun jogo(id: String, status: MatchStatus = MatchStatus.SCHEDULED, kickoff: Long = agora + 3_600_000) = Match(
+    private fun jogo(
+        id: String,
+        status: MatchStatus = MatchStatus.SCHEDULED,
+        kickoff: Long = agora + 3_600_000,
+        adiado: Boolean = false
+    ) = Match(
         id = id,
         league = League.BRASILEIRAO,
         homeTeam = TeamInfo("Casa", "CAS", 0xFF000000),
@@ -20,31 +28,30 @@ class LockedJokerOfDayTest {
         minute = 0,
         kickoffTime = "16:00",
         stadium = "Estádio",
-        kickoffEpochMillis = kickoff
+        kickoffEpochMillis = kickoff,
+        postponed = adiado
     )
 
     private fun coringa(id: String) = Prediction(id, 1, 0, isJoker = true)
 
+    private fun segura(a: Match) = lockedJokerOfDay("B", listOf(a, jogo("B")), mapOf(a.id to coringa(a.id)), agora)
+
     /** Coringa no jogo A, que já terminou (e pagou 2x): não pode ir para o jogo B do mesmo dia. */
-    @Test fun coringaEmJogoEncerradoSegura() {
-        val a = jogo("A", MatchStatus.FINISHED)
-        assertEquals(a, lockedJokerOfDay("B", listOf(a, jogo("B")), mapOf("A" to coringa("A"))))
-    }
+    @Test fun coringaEmJogoEncerradoSegura() = jogo("A", MatchStatus.FINISHED).let { assertEquals(it, segura(it)) }
 
-    @Test fun coringaEmJogoAoVivoSegura() {
-        val a = jogo("A", MatchStatus.LIVE)
-        assertEquals(a, lockedJokerOfDay("B", listOf(a, jogo("B")), mapOf("A" to coringa("A"))))
-    }
+    @Test fun coringaEmJogoAoVivoSegura() = jogo("A", MatchStatus.LIVE).let { assertEquals(it, segura(it)) }
 
-    /** Jogo adiado fica agendado com a hora antiga: passou da hora mas não vai pagar nada, então o Coringa sai. */
-    @Test fun jogoAdiadoNaoSeguraOCoringa() {
-        val adiado = jogo("A", kickoff = agora - 60_000)
-        assertNull(lockedJokerOfDay("B", listOf(adiado, jogo("B")), mapOf("A" to coringa("A"))))
-    }
+    /** Status velho em memória (ESPN fora do ar ou bloqueada), mas passou da hora: o jogo está rolando. */
+    @Test fun statusVelhoDepoisDaHoraSegura() = jogo("A", kickoff = agora - 60_000).let { assertEquals(it, segura(it)) }
 
-    @Test fun coringaEmJogoQueNaoComecouPodeMudar() =
-        assertNull(lockedJokerOfDay("B", listOf(jogo("A"), jogo("B")), mapOf("A" to coringa("A"))))
+    /** Adiado: a ESPN manda "post" sem completed; não vai pagar nada, então o Coringa sai (com o PR do adiado). */
+    @Test fun adiadoAgendadoSoltaOCoringa() = assertNull(segura(jogo("A", kickoff = agora - 60_000, adiado = true)))
+
+    /** O mesmo adiado sem o PR do adiado, quando "post" ainda vira encerrado: também solta. */
+    @Test fun adiadoMarcadoComoEncerradoSoltaOCoringa() = assertNull(segura(jogo("A", MatchStatus.FINISHED, adiado = true)))
+
+    @Test fun coringaEmJogoQueNaoComecouPodeMudar() = assertNull(segura(jogo("A")))
 
     @Test fun semCoringaNoDiaPodeMudar() =
-        assertNull(lockedJokerOfDay("B", listOf(jogo("A", MatchStatus.FINISHED), jogo("B")), emptyMap()))
+        assertNull(lockedJokerOfDay("B", listOf(jogo("A", MatchStatus.FINISHED), jogo("B")), emptyMap(), agora))
 }
