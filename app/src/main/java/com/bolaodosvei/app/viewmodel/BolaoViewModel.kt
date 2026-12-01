@@ -22,7 +22,7 @@ import java.util.Locale
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
-    /** Jogos encerrados dos últimos 7 dias (filtro "Anteriores"); null = ainda não carregou nesta sessão. */
+    /** Jogos encerrados dos últimos 7 dias (filtro "Anteriores"); null = ainda não carregou. */
     val pastMatches: List<Match>? = null,
     val isLoadingPastMatches: Boolean = false,
     /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
@@ -107,27 +107,36 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
         refreshLiveData()
         startLiveEngine()
-        loadPastMatches() // uma vez por sessão: credita jogo que terminou depois da meia-noite
+        loadPastMatches() // credita jogo que terminou depois da meia-noite
         if (savedRoom.isNotBlank() && hasServer) {
             refreshChat()
         }
     }
 
-    /** Busca os encerrados dos últimos 7 dias uma vez por sessão e credita os pontos que faltavam. */
-    fun loadPastMatches() {
-        val snap = _uiState.value
-        if (snap.isLoadingPastMatches || snap.pastMatches != null) return
+    /** Dia (yyyyMMdd) em que os anteriores foram carregados por completo; muda à meia-noite e força nova busca. */
+    private var pastMatchesDay: String? = null
+
+    private fun todayKey(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+
+    /**
+     * Busca os encerrados dos últimos 7 dias e credita os pontos que faltavam. Chamada na abertura, a cada
+     * atualização (não faz nada se já carregou hoje) e ao abrir o filtro "Anteriores" ([fromUser]: só aí a
+     * falha vira aviso). Carga parcial (alguma liga sem resposta) é mostrada e tentada de novo depois.
+     */
+    fun loadPastMatches(fromUser: Boolean = false) {
+        if (_uiState.value.isLoadingPastMatches || pastMatchesDay == todayKey()) return
         _uiState.update { it.copy(isLoadingPastMatches = true) }
         viewModelScope.launch {
             val past = repository.fetchPastMatches(days = 7)
+            if (past?.complete == true) pastMatchesDay = todayKey()
             _uiState.update { state ->
                 if (past == null) return@update state.copy(isLoadingPastMatches = false)
                 val shop = state.currentUser?.let { user ->
-                    repository.creditMatchPoints(user.id, past, state.userPredictions)
+                    repository.creditMatchPoints(user.id, past.matches, state.userPredictions)
                 } ?: state.shopState
-                state.copy(pastMatches = past, isLoadingPastMatches = false, shopState = shop)
+                state.copy(pastMatches = past.matches, isLoadingPastMatches = false, shopState = shop)
             }
-            if (past == null) showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
+            if (past == null && fromUser) showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
         }
     }
 
@@ -203,6 +212,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         userStats = computeUserStats(allSchedule, state.userPredictions)
                     )
                 }
+                loadPastMatches()
                 syncRoomNow()
             } finally {
                 _uiState.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }

@@ -18,11 +18,13 @@ final class BolaoViewModel: ObservableObject {
     @Published var selectedLeague: League? = nil
     @Published var selectedStandingsLeague: League = .brasileirao
     @Published var selectedDayFilter: MatchDayFilter = .today {
-        didSet { if selectedDayFilter == .past { loadPastMatches() } }
+        didSet { if selectedDayFilter == .past { loadPastMatches(fromUser: true) } }
     }
-    /// Jogos encerrados dos últimos 7 dias (filtro "Anteriores"); nil = ainda não carregou nesta sessão.
+    /// Jogos encerrados dos últimos 7 dias (filtro "Anteriores"); nil = ainda não carregou.
     @Published var pastMatches: [Match]?
     @Published var isLoadingPastMatches = false
+    /// Dia em que os anteriores foram carregados por completo; muda à meia-noite e força nova busca.
+    private var pastMatchesDay: Date?
     @Published var isRefreshingMatches: Bool = false
 
     // Predictions & Stats
@@ -81,7 +83,7 @@ final class BolaoViewModel: ObservableObject {
 
         liveUpdateTask = Task {
             await refreshLiveData()
-            loadPastMatches() // uma vez por sessão: credita jogo que terminou depois da meia-noite
+            loadPastMatches() // credita jogo que terminou depois da meia-noite
             if !savedRoom.isEmpty {
                 await syncRoom()
             }
@@ -199,17 +201,21 @@ final class BolaoViewModel: ObservableObject {
 
     // MARK: - Live Matches & Standings
 
-    /// Busca os encerrados dos últimos 7 dias uma vez por sessão e credita os pontos que faltavam.
-    func loadPastMatches() {
-        guard !isLoadingPastMatches, pastMatches == nil else { return }
+    /// Busca os encerrados dos últimos 7 dias e credita os pontos que faltavam. Chamada na abertura, a cada
+    /// atualização (não faz nada se já carregou hoje) e ao abrir "Anteriores" (`fromUser`: só aí a falha vira
+    /// aviso). Carga parcial é mostrada e tentada de novo depois. Igual ao Android.
+    func loadPastMatches(fromUser: Bool = false) {
+        if isLoadingPastMatches { return }
+        if let day = pastMatchesDay, Calendar.current.isDateInToday(day) { return }
         isLoadingPastMatches = true
         Task {
             if let past = await repository.fetchPastMatches(days: 7) {
-                pastMatches = past
+                pastMatches = past.matches
+                if past.complete { pastMatchesDay = Date() }
                 if let user = currentUser {
-                    shopState = repository.creditMatchPoints(userId: user.id, matches: past, predictions: predictions)
+                    shopState = repository.creditMatchPoints(userId: user.id, matches: past.matches, predictions: predictions)
                 }
-            } else {
+            } else if fromUser {
                 showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
             }
             isLoadingPastMatches = false
@@ -244,6 +250,7 @@ final class BolaoViewModel: ObservableObject {
         }
         rebuildFriendsAndStats()
         isRefreshingMatches = false
+        loadPastMatches()
     }
 
     // MARK: - Predictions & Coringa 2x

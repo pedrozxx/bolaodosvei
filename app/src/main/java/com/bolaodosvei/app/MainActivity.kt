@@ -284,7 +284,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             standings = state.standings.filterKeys { it in state.liveStandingLeagues && it.isRoundRobin },
                             pastMatches = state.pastMatches,
                             isLoadingPastMatches = state.isLoadingPastMatches,
-                            onShowPast = { viewModel.loadPastMatches() }
+                            onShowPast = { viewModel.loadPastMatches(fromUser = true) }
                         )
                         MainTab.TABELAS -> StandingsScreen(
                             selectedLeague = state.selectedLeague,
