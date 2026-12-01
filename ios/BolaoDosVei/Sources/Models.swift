@@ -249,12 +249,6 @@ func espnMatchStatus(state: String, detail: String, completed: Bool) -> MatchSta
     return .scheduled
 }
 
-/// Exact parity with Android `calculatePredictionPoints`:
-/// - 10 pts: exact scoreline
-/// - 7 pts: correct outcome + exact goal difference
-/// - 5 pts: correct outcome (win/draw/loss)
-/// - 0 pts: miss or match still scheduled
-/// - x2 multiplier when `prediction.isJoker` is true
 /// Filtro "Anteriores": só jogos encerrados em que você palpitou, do mais recente para o mais antigo.
 /// Igual a pastPredictionHistory em Models.kt.
 func pastPredictionHistory(_ past: [Match], predictions: [String: Prediction]) -> [Match] {
@@ -262,6 +256,12 @@ func pastPredictionHistory(_ past: [Match], predictions: [String: Prediction]) -
         .sorted { ($0.dayOffset, $0.kickoffTime) > ($1.dayOffset, $1.kickoffTime) }
 }
 
+/// Exact parity with Android `calculatePredictionPoints`:
+/// - 10 pts: exact scoreline
+/// - 7 pts: correct outcome + exact goal difference
+/// - 5 pts: correct outcome (win/draw/loss)
+/// - 0 pts: miss or match still scheduled
+/// - x2 multiplier when `prediction.isJoker` is true
 func calculatePredictionPoints(match: Match, prediction: Prediction?) -> Int {
     guard let prediction = prediction, match.status != .scheduled else {
         return 0

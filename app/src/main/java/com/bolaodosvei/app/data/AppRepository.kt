@@ -1286,16 +1286,20 @@ class AppRepository(context: Context) {
 
     // --- Live Data Fetcher (ESPN Public JSON API with Real Club Crests & Local Timezone) ---
 
+    /** Resultado da busca dos encerrados: [complete] = todas as ligas e datas responderam. */
+    data class PastMatches(val matches: List<Match>, val complete: Boolean)
+
     /**
      * Jogos ENCERRADOS dos últimos [days] dias (ontem para trás), para o filtro "Anteriores" e para creditar
-     * os pontos de jogo que terminou depois da meia-noite. Consulta também a data de hoje na ESPN, onde caem
-     * os jogos da noite de ontem no fuso daqui. null = nenhuma requisição respondeu.
+     * os pontos de jogo que terminou depois da meia-noite. A ESPN agrupa pelo dia dos EUA; no fuso do Brasil
+     * o jogo da noite cai na mesma data, então basta consultar de ontem a [days] dias atrás.
+     * null = nenhuma requisição respondeu.
      */
-    suspend fun fetchPastMatches(days: Int = 7): List<Match>? = withContext(Dispatchers.IO) {
+    suspend fun fetchPastMatches(days: Int = 7): PastMatches? = withContext(Dispatchers.IO) {
         val localTz = TimeZone.getDefault()
         val todayCal = Calendar.getInstance(localTz)
         val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }
-        val dateParams = (0..days).map { back ->
+        val dateParams = (1..days).map { back ->
             val cal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -back) }
             espnDateFmt.format(cal.time)
         }
@@ -1307,7 +1311,10 @@ class AppRepository(context: Context) {
             }.awaitAll()
         }
         if (results.all { it == null }) return@withContext null
-        results.filterNotNull().flatten().filter { it.status == MatchStatus.FINISHED }.distinctBy { it.id }
+        PastMatches(
+            matches = results.filterNotNull().flatten().filter { it.status == MatchStatus.FINISHED }.distinctBy { it.id },
+            complete = results.none { it == null }
+        )
     }
 
     /**
@@ -1468,7 +1475,7 @@ class AppRepository(context: Context) {
                 val dateStr = event.optString("date", "")
                 val parsedDate = parseEspnUtcDate(dateStr)
 
-                // Keep matches happening today..+3 days in local time (or currently LIVE/HALFTIME)
+                // Só os jogos da faixa de dias pedida (window; padrão hoje..+3), mais os que estão ao vivo
                 val isLiveNow = matchStatus == MatchStatus.LIVE || matchStatus == MatchStatus.HALFTIME
                 val rawOffset = parsedDate?.let { computeDayOffset(it, todayCal, localTz) }
                 if (!isLiveNow && (rawOffset == null || rawOffset !in window)) {
