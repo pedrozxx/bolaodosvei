@@ -261,6 +261,7 @@ fun MatchesAndPredictionsScreen(
                                         Text(
                                             text = if (selectedDayFilter == MatchDayFilter.PAST) {
                                                 if (isLoadingPastMatches) "Carregando os últimos 7 dias…"
+                                                else if (pastMatches == null) "Não deu para carregar os jogos anteriores (sem conexão com a ESPN)"
                                                 else "Nenhum palpite seu em jogos dos últimos 7 dias"
                                             } else if (espnOffline) {
                                                 "Sem conexão com a ESPN"

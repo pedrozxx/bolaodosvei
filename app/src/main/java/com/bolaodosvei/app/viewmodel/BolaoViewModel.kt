@@ -167,19 +167,25 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
      * falha vira aviso). Carga parcial (alguma liga sem resposta) é mostrada e tentada de novo depois.
      */
     fun loadPastMatches(fromUser: Boolean = false) {
-        if (_uiState.value.isLoadingPastMatches || pastMatchesDay == todayKey()) return
+        val day = todayKey() // antes da busca: uma busca que atravessa a meia-noite não marca o dia seguinte
+        if (_uiState.value.isLoadingPastMatches || pastMatchesDay == day) return
         _uiState.update { it.copy(isLoadingPastMatches = true) }
         viewModelScope.launch {
-            val past = repository.fetchPastMatches()
-            if (past?.complete == true) pastMatchesDay = todayKey()
-            _uiState.update { state ->
-                if (past == null) return@update state.copy(isLoadingPastMatches = false)
-                val shop = state.currentUser?.let { user ->
-                    repository.creditMatchPoints(user.id, past.matches, state.userPredictions)
-                } ?: state.shopState
-                state.copy(pastMatches = past.matches, isLoadingPastMatches = false, shopState = shop)
+            try {
+                val past = repository.fetchPastMatches()
+                if (past == null) {
+                    if (fromUser) showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
+                    return@launch
+                }
+                val user = _uiState.value.currentUser
+                // Dia marcado só com a carga completa e com alguém para creditar: quem entra na conta depois
+                // da primeira carga ainda recebe os pontos hoje.
+                if (past.complete && user != null) pastMatchesDay = day
+                val shop = user?.let { repository.creditMatchPoints(it.id, past.matches, _uiState.value.userPredictions) }
+                _uiState.update { it.copy(pastMatches = past.matches, shopState = shop ?: it.shopState) }
+            } finally {
+                _uiState.update { it.copy(isLoadingPastMatches = false) }
             }
-            if (past == null && fromUser) showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
         }
     }
 
@@ -536,6 +542,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun onUserAuthenticated(user: UserAccount) {
+        pastMatchesDay = null // os anteriores carregados eram de outra conta (ou de ninguém)
         val preds = repository.loadPredictions(user.id)
         val room = _uiState.value.roomState.roomCode
         val updatedShop = repository.creditMatchPoints(user.id, _uiState.value.matches, preds)
@@ -571,10 +578,12 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 refreshChat()
             }
         }
+        loadPastMatches()
     }
 
     fun logout() {
         repository.logout()
+        pastMatchesDay = null
         _uiState.update { state ->
             state.copy(
                 currentUser = null,

@@ -902,9 +902,12 @@ final class AppRepository {
         }
         if results.allSatisfy({ $0 == nil }) { return nil }
         var seen = Set<String>()
-        let matches = results.compactMap { $0 }.flatMap { $0 }
-            .filter { $0.status == .finished && seen.insert($0.id).inserted }
-        return (matches, !results.contains { $0 == nil })
+        let all = results.compactMap { $0 }.flatMap { $0 }
+        let matches = all.filter { $0.status == .finished && seen.insert($0.id).inserted }
+        // Jogo de ontem ainda ao vivo (prorrogação depois da meia-noite) termina mais tarde: a carga não conta
+        // como completa, senão ele só seria creditado no dia seguinte.
+        let anyLive = all.contains { $0.status == .live || $0.status == .halftime }
+        return (matches, !results.contains { $0 == nil } && !anyLive)
     }
 
     /// nil = nenhuma requisição à ESPN respondeu; lista vazia = respondeu e não há jogos.
