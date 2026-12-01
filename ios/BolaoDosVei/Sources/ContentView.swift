@@ -204,6 +204,8 @@ private struct SettingsSheet: View {
                                         .fill(Color(argbHex: hex))
                                         .frame(width: 32, height: 32)
                                         .overlay(Circle().stroke(Color.white, lineWidth: colorHex == hex ? 2.5 : 0))
+                                        .frame(width: 44, height: 44) // área de toque mínima da Apple
+                                        .contentShape(Rectangle())
                                 }
                                 .accessibilityLabel("Cor \(avatarColorNames[hex] ?? "")")
                                 .accessibilityAddTraits(colorHex == hex ? .isSelected : [])
