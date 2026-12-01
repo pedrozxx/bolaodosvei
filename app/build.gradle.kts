@@ -33,7 +33,9 @@ android {
                     keyPassword = System.getenv("BOLAO_KEY_PASSWORD")
                 }
             }
-            isMinifyEnabled = false
+            // R8 tira código e recursos que o app não usa (material-icons-extended sozinho tem milhares de ícones).
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
