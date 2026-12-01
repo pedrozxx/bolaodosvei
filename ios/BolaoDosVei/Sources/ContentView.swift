@@ -25,8 +25,12 @@ private enum ObsidianTheme {
     static var border: Color { isDefault ? Color.white.opacity(0.08) : Color(argbHex: theme.border) }
     static var emerald: Color { theme.isLightTheme ? Color(rgbHex: 0x065F46) : Color(rgbHex: 0x00E676) }
     static var gold: Color { theme.isLightTheme ? Color(rgbHex: 0x92400E) : Color(rgbHex: 0xFFD600) }
-    /// Vermelho de erro: o de sempre no escuro; mais escuro nos temas claros (o #EF4444 dá 3,2 a 3,8:1 no branco).
-    static var crimson: Color { theme.isLightTheme ? Color(rgbHex: 0xB91C1C) : Color(rgbHex: 0xEF4444) }
+    /// Vermelho de erro: o de sempre no tema padrão; mais escuro nos claros e mais claro nos escuros de clube
+    /// (o #EF4444 dá 3,2 a 3,8:1 no branco e 4,15:1 no card do Man City). Pior caso: 5,65:1.
+    static var crimson: Color {
+        if isDefault { return Color(rgbHex: 0xEF4444) }
+        return theme.isLightTheme ? Color(rgbHex: 0xB91C1C) : Color(rgbHex: 0xF87171)
+    }
     static var textPrimary: Color { isDefault ? Color.white : Color(argbHex: theme.textPrimary) }
     static var textSecondary: Color { isDefault ? Color(rgbHex: 0xA1A1AA) : Color(argbHex: theme.textSecondary) }
     /// Texto sobre fundo verde ou dourado: preto no tema escuro, branco no claro (onde eles escurecem).
