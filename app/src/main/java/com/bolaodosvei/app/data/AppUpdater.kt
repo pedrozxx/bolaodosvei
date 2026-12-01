@@ -27,7 +27,7 @@ object AppUpdater {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "BolaoDosVei/1.1.0")
+                setRequestProperty("User-Agent", "BolaoDosVei/1.2.0")
             }
 
             val code = conn.responseCode
