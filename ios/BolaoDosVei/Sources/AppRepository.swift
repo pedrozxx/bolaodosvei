@@ -1025,8 +1025,9 @@ final class AppRepository {
             let clockSec = (statusObj?["clock"] as? NSNumber)?.doubleValue ?? 0
             let clockMin = min(95, max(0, Int(clockSec) / 60))
 
-            // Sem o campo, vale o comportamento de antes (encerrado); adiado manda completed=false.
-            let matchStatus = espnMatchStatus(state: state, detail: detail, completed: (typeObj?["completed"] as? Bool) ?? true)
+            // Sem o campo, não está confirmado: o crédito na loja não volta atrás, então "não sei" não pode virar
+            // encerrado 0x0. A ESPN manda completed=true no encerrado e false no adiado.
+            let matchStatus = espnMatchStatus(state: state, detail: detail, completed: (typeObj?["completed"] as? Bool) ?? false)
 
             let dateStr = (event["date"] as? String) ?? ""
             let parsedDate = parseEspnUtcDate(dateStr)
