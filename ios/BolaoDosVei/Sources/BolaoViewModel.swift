@@ -439,10 +439,18 @@ final class BolaoViewModel: ObservableObject {
 
     // MARK: - Chat
 
+    /// Contador, não Bool: ao trocar o tema a tela do chat é recriada, e o onAppear da nova pode vir antes
+    /// do onDisappear da velha (com Bool, o polling parava com o chat aberto).
+    private var chatScreensVisible = 0
+
     func setChatScreenVisible(_ visible: Bool) {
-        chatPollingTask?.cancel()
-        chatPollingTask = nil
-        guard visible else { return }
+        chatScreensVisible = max(0, chatScreensVisible + (visible ? 1 : -1))
+        guard chatScreensVisible > 0 else {
+            chatPollingTask?.cancel()
+            chatPollingTask = nil
+            return
+        }
+        guard chatPollingTask == nil else { return }
         chatPollingTask = Task {
             while !Task.isCancelled {
                 await refreshChat()

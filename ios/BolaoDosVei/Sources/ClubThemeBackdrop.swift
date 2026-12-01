@@ -28,10 +28,11 @@ struct ClubThemeBackdrop: View {
 
             if let asset = theme.mascotAsset, let image = UIImage(named: asset) {
                 if showLargeMascot {
+                    // No Android o padding fica dentro do size(216): a imagem ocupa 208 x 132.
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 216, height: 216)
+                        .frame(width: 208, height: 132)
                         .opacity(theme.isLightTheme ? 0.19 : 0.22)
                         .padding(.leading, 8)
                         .padding(.bottom, 84)

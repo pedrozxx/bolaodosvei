@@ -1,6 +1,6 @@
 """Gera ios/BolaoDosVei/Sources/ClubThemes.swift a partir de app/.../ui/theme/ClubThemes.kt.
 
-O Kotlin é a fonte: os 70 temas (cores, liga, escudo da ESPN, mascote e padrão de fundo) saem dele sem
+O Kotlin é a fonte: os 68 temas de clube (mais o padrão) (cores, liga, escudo da ESPN, mascote e padrão de fundo) saem dele sem
 cópia à mão. Rodar de novo quando o Android ganhar tema novo.
 """
 import io
@@ -49,7 +49,9 @@ for kind, body in re.findall(r"\b(darkClub|lightClub)\((.*?)\n\s*\)", src, re.S)
     card = hexes[5] if len(hexes) > 5 else ("0xFFFFFFFF" if light else "0xFF161923")
     border = hexes[6] if len(hexes) > 6 else ("0xFFD9CBA0" if light else "0xFF2C3142")
     themes.append(dict(
-        id=tid, name=name, mascotName=mascot_name, mascot=mascots.get(mascot), pattern=camel(pattern),
+        id=tid, name=name, mascotName=mascot_name, mascot=mascots.get(mascot) or sys.exit(
+            f"mascote {mascot} do tema {tid} sem PNG em ClubMascotType: copie o drawable para Sources/Mascots"),
+        pattern=camel(pattern),
         league=LEAGUE[league], logo=f"https://a.espncdn.com/i/teamlogos/soccer/500/{espn}.png", light=light,
         top=top, mid=mid, bottom=bottom, accent=accent, secondary=secondary,
         surface=mid if light else top, card=card, border=border,
