@@ -13,16 +13,23 @@ private let avatarColorNames: [UInt64: String] = [
     0xFFEF4444: "vermelho", 0xFFA855F7: "roxo", 0xFF06B6D4: "ciano"
 ]
 
+/// Cores do app. Seguem o tema escolhido (ActiveTheme); no "Preto Gradiente" ficam exatamente as de antes.
+/// Verde e dourado nos temas claros são as versões escuras do Android (#065F46 e #92400E): o neon some no branco.
 private enum ObsidianTheme {
-    static let background = Color(rgbHex: 0x09090B)
-    static let surface = Color(rgbHex: 0x121216)
-    static let surfaceElevated = Color(rgbHex: 0x18181D)
-    static let border = Color.white.opacity(0.08)
-    static let emerald = Color(rgbHex: 0x00E676)
-    static let gold = Color(rgbHex: 0xFFD600)
+    private static var theme: AppThemePreset { ActiveTheme.preset }
+    private static var isDefault: Bool { theme.id == ClubThemesCatalog.defaultTheme.id }
+
+    static var background: Color { isDefault ? Color(rgbHex: 0x09090B) : Color(argbHex: theme.gradientTop) }
+    static var surface: Color { isDefault ? Color(rgbHex: 0x121216) : Color(argbHex: theme.card) }
+    static var surfaceElevated: Color { isDefault ? Color(rgbHex: 0x18181D) : Color(argbHex: theme.surface) }
+    static var border: Color { isDefault ? Color.white.opacity(0.08) : Color(argbHex: theme.border) }
+    static var emerald: Color { theme.isLightTheme ? Color(rgbHex: 0x065F46) : Color(rgbHex: 0x00E676) }
+    static var gold: Color { theme.isLightTheme ? Color(rgbHex: 0x92400E) : Color(rgbHex: 0xFFD600) }
     static let crimson = Color(rgbHex: 0xEF4444)
-    static let textPrimary = Color.white
-    static let textSecondary = Color(rgbHex: 0xA1A1AA)
+    static var textPrimary: Color { isDefault ? Color.white : Color(argbHex: theme.textPrimary) }
+    static var textSecondary: Color { isDefault ? Color(rgbHex: 0xA1A1AA) : Color(argbHex: theme.textSecondary) }
+    /// Texto sobre fundo verde ou dourado: preto no tema escuro, branco no claro (onde eles escurecem).
+    static var onAccent: Color { theme.isLightTheme ? .white : .black }
 }
 
 private enum AppTab: String, CaseIterable, Identifiable {
@@ -54,7 +61,11 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            ObsidianTheme.background.ignoresSafeArea()
+            if viewModel.selectedThemeId == ClubThemesCatalog.defaultTheme.id {
+                ObsidianTheme.background.ignoresSafeArea()
+            } else {
+                ClubThemeBackdrop(theme: viewModel.activeTheme).ignoresSafeArea()
+            }
 
             if viewModel.currentUser == nil {
                 AuthGateView()
@@ -104,7 +115,7 @@ struct ContentView: View {
                 VStack {
                     Text(banner)
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(.black)
+                        .foregroundColor(ObsidianTheme.onAccent)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(ObsidianTheme.emerald, in: Capsule())
@@ -116,17 +127,22 @@ struct ContentView: View {
                 .animation(.spring(response: 0.3), value: viewModel.bannerMessage)
             }
         }
+        // Trocar o tema recria as telas, que releem as cores do ObsidianTheme.
+        .id(viewModel.selectedThemeId)
         .sheet(isPresented: $showSettings) {
             SettingsSheet().environmentObject(viewModel)
         }
     }
 }
 
-// MARK: - Configurações (Editar Perfil)
+// MARK: - Configurações (Temas dos Clubes e Editar Perfil)
 
 private struct SettingsSheet: View {
+    private enum Section { case themes, profile }
+
     @EnvironmentObject private var viewModel: BolaoViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var section: Section = .themes
     @State private var name = ""
     @State private var colorHex: UInt64 = 0xFF00C853
     @State private var league: League = .brasileirao
@@ -153,10 +169,15 @@ private struct SettingsSheet: View {
                             .foregroundColor(ObsidianTheme.emerald)
                     }
 
-                    Text("Editar Perfil")
-                        .font(.headline)
-                        .foregroundColor(ObsidianTheme.textPrimary)
+                    Picker("Seção", selection: $section) {
+                        Text("Temas dos Clubes").tag(Section.themes)
+                        Text("Editar Perfil").tag(Section.profile)
+                    }
+                    .pickerStyle(.segmented)
 
+                    if section == .themes {
+                        ThemePickerSection()
+                    } else {
                     if let user = viewModel.currentUser {
                         HStack(spacing: 14) {
                             UserAvatarView(
@@ -247,24 +268,150 @@ private struct SettingsSheet: View {
                     } label: {
                         Text("Salvar perfil")
                             .font(.headline)
-                            .foregroundColor(.black)
+                            .foregroundColor(ObsidianTheme.onAccent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 14))
                     }
                     .disabled(trimmedName.count < 2 || !hasChanges)
                     .opacity(trimmedName.count < 2 || !hasChanges ? 0.5 : 1)
+                    }
                 }
                 .padding(20)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(viewModel.activeTheme.isLightTheme ? .light : .dark)
         .onAppear {
             guard let user = viewModel.currentUser else { return }
             name = user.name
             colorHex = user.avatarColorHex
             league = user.favoriteLeague
         }
+    }
+}
+
+/// Seletor de temas: o ativo no topo, busca, filtro por liga e a grade dos clubes (como no Android).
+private struct ThemePickerSection: View {
+    @EnvironmentObject private var viewModel: BolaoViewModel
+    @State private var query = ""
+    @State private var leagueFilter: League? = .brasileirao
+
+    private struct LeagueFilter: Hashable {
+        let label: String
+        let league: League?
+    }
+
+    private let filters = [
+        LeagueFilter(label: "Brasileirão", league: .brasileirao), LeagueFilter(label: "Premier", league: .premierLeague),
+        LeagueFilter(label: "La Liga", league: .laLiga), LeagueFilter(label: "Champions", league: .championsLeague),
+        LeagueFilter(label: "Todos", league: nil)
+    ]
+
+    private var visibleThemes: [AppThemePreset] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return ClubThemesCatalog.allThemes.filter { theme in
+            if !q.isEmpty { return theme.name.lowercased().contains(q) || theme.mascotName.lowercased().contains(q) }
+            return leagueFilter == nil || theme.league == nil || theme.league == leagueFilter
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ThemeCard(theme: viewModel.activeTheme, isActive: true, height: 120)
+
+            TextField("Buscar time (ex: Flamengo, Arsenal, Bayern...)", text: $query)
+                .textFieldStyle(ObsidianTextFieldStyle())
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(filters, id: \.label) { item in
+                        Button {
+                            leagueFilter = item.league
+                        } label: {
+                            Text(item.label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(leagueFilter == item.league ? ObsidianTheme.onAccent : ObsidianTheme.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    leagueFilter == item.league ? ObsidianTheme.emerald : ObsidianTheme.surfaceElevated,
+                                    in: Capsule()
+                                )
+                        }
+                        .accessibilityAddTraits(leagueFilter == item.league ? .isSelected : [])
+                    }
+                }
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(visibleThemes) { theme in
+                    Button {
+                        viewModel.selectTheme(theme)
+                    } label: {
+                        ThemeCard(theme: theme, isActive: theme.id == viewModel.selectedThemeId, height: 150)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Tema \(theme.name), \(theme.mascotName)")
+                    .accessibilityAddTraits(theme.id == viewModel.selectedThemeId ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+/// Card de um tema, com as cores do PRÓPRIO tema (não as do tema ativo).
+private struct ThemeCard: View {
+    let theme: AppThemePreset
+    let isActive: Bool
+    var height: CGFloat = 150
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ClubThemeBackdrop(theme: theme, showLargeMascot: false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let url = URL(string: theme.logoUrl), !theme.logoUrl.isEmpty {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        Color.clear
+                    }
+                    .frame(width: 34, height: 34)
+                } else {
+                    Image(systemName: "soccerball")
+                        .font(.title2)
+                        .foregroundColor(Color(argbHex: theme.accent))
+                        .frame(width: 34, height: 34)
+                }
+                Spacer(minLength: 0)
+                Text(theme.name)
+                    .font(.headline)
+                    .foregroundColor(Color(argbHex: theme.textPrimary))
+                    .lineLimit(1)
+                Text(theme.mascotName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(Color(argbHex: theme.accent))
+                    .lineLimit(2)
+            }
+            .padding(12)
+
+            if isActive {
+                Text("ATIVO")
+                    .font(.caption2.weight(.heavy))
+                    .foregroundColor(theme.isLightTheme ? .white : .black)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(argbHex: theme.accent), in: Capsule())
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(Color(argbHex: isActive ? theme.accent : theme.border), lineWidth: isActive ? 2.5 : 1)
+        )
     }
 }
 
@@ -304,7 +451,7 @@ private struct DynamicIslandTicker: View {
 
             Text("iOS")
                 .font(.caption2.weight(.bold))
-                .foregroundColor(.black)
+                .foregroundColor(ObsidianTheme.onAccent)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(ObsidianTheme.emerald, in: Capsule())
@@ -337,7 +484,7 @@ private struct FloatingPillDock: View {
                         Text(tab.rawValue)
                             .font(.system(size: 10, weight: .semibold))
                     }
-                    .foregroundColor(isSelected ? .black : ObsidianTheme.textSecondary)
+                    .foregroundColor(isSelected ? ObsidianTheme.onAccent : ObsidianTheme.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(
@@ -470,7 +617,7 @@ private struct AuthGateView: View {
                     } label: {
                         Text(isRegisterMode ? "Criar Conta e Entrar" : "Entrar no Bolão")
                             .font(.headline)
-                            .foregroundColor(.black)
+                            .foregroundColor(ObsidianTheme.onAccent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 14))
@@ -528,7 +675,7 @@ private struct BolaoMatchesView: View {
                     if pendingCount > 0 {
                         Text("Faltam \(pendingCount)")
                             .font(.caption2.weight(.bold))
-                            .foregroundColor(.black)
+                            .foregroundColor(ObsidianTheme.onAccent)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(ObsidianTheme.gold, in: Capsule())
@@ -549,6 +696,7 @@ private struct BolaoMatchesView: View {
                         LeagueChip(
                             title: "Todas",
                             accent: ObsidianTheme.emerald,
+                            selectedText: ObsidianTheme.onAccent,
                             isSelected: viewModel.selectedLeague == nil
                         ) {
                             viewModel.selectedLeague = nil
@@ -716,7 +864,7 @@ private struct MatchBentoCard: View {
                             let isJoker = savedPrediction?.isJoker ?? false
                             Text("★ Coringa 2x")
                                 .font(.caption.weight(.bold))
-                                .foregroundColor(isJoker ? .black : ObsidianTheme.gold)
+                                .foregroundColor(isJoker ? ObsidianTheme.onAccent : ObsidianTheme.gold)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
                                 .background(
@@ -732,7 +880,7 @@ private struct MatchBentoCard: View {
                         } label: {
                             Text(isSavedUnchanged ? "Salvo ✓" : "Salvar")
                                 .font(.caption.weight(.bold))
-                                .foregroundColor(isSavedUnchanged ? ObsidianTheme.textSecondary : .black)
+                                .foregroundColor(isSavedUnchanged ? ObsidianTheme.textSecondary : ObsidianTheme.onAccent)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
                                 .background(
@@ -885,7 +1033,7 @@ private struct CompareFriendsSheet: View {
                         if pts >= 10 {
                             Text("CRAVOU! +\(pts)")
                                 .font(.caption2.bold())
-                                .foregroundColor(.black)
+                                .foregroundColor(ObsidianTheme.onAccent)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(ObsidianTheme.gold, in: Capsule())
@@ -1091,7 +1239,7 @@ private struct ChatRoomView: View {
                 } label: {
                     Image(systemName: "paperplane.fill")
                         .font(.headline)
-                        .foregroundColor(.black)
+                        .foregroundColor(ObsidianTheme.onAccent)
                         .padding(12)
                         .background(ObsidianTheme.emerald, in: Circle())
                 }
@@ -1132,7 +1280,7 @@ private struct ChatBubbleRow: View {
                     if let title = message.senderTitle {
                         Text(title)
                             .font(.caption2.bold())
-                            .foregroundColor(.black)
+                            .foregroundColor(ObsidianTheme.onAccent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(ObsidianTheme.gold, in: Capsule())
@@ -1182,7 +1330,7 @@ private struct ShopAndChallengesView: View {
                                 if let title = ShopCatalog.findById(viewModel.shopState.equippedTitleId)?.badgeText {
                                     Text(title)
                                         .font(.caption2.bold())
-                                        .foregroundColor(.black)
+                                        .foregroundColor(ObsidianTheme.onAccent)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
                                         .background(ObsidianTheme.gold, in: Capsule())
@@ -1225,7 +1373,7 @@ private struct ShopAndChallengesView: View {
                                 } label: {
                                     Text(challenge.claimed ? "Resgatado ✓" : "Resgatar")
                                         .font(.caption.bold())
-                                        .foregroundColor(challenge.isCompleted && !challenge.claimed ? .black : ObsidianTheme.textSecondary)
+                                        .foregroundColor(challenge.isCompleted && !challenge.claimed ? ObsidianTheme.onAccent : ObsidianTheme.textSecondary)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
                                         .background(
@@ -1405,7 +1553,7 @@ private struct GroupAndProfileView: View {
                         } label: {
                             Text("Entrar na Sala")
                                 .font(.caption.bold())
-                                .foregroundColor(.black)
+                                .foregroundColor(ObsidianTheme.onAccent)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 12))
@@ -1446,7 +1594,7 @@ private struct GroupAndProfileView: View {
                             Link(destination: shareURL) {
                                 Label("Convidar no WhatsApp", systemImage: "square.and.arrow.up")
                                     .font(.caption.bold())
-                                    .foregroundColor(.black)
+                                    .foregroundColor(ObsidianTheme.onAccent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 9)
                                     .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 12))
@@ -1500,7 +1648,7 @@ private struct GroupAndProfileView: View {
                                     if let title = friend.equippedTitle {
                                         Text(title)
                                             .font(.caption2.bold())
-                                            .foregroundColor(.black)
+                                            .foregroundColor(ObsidianTheme.onAccent)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(ObsidianTheme.gold, in: Capsule())
@@ -1545,6 +1693,8 @@ private struct GroupAndProfileView: View {
 private struct LeagueChip: View {
     let title: String
     let accent: Color
+    /// Texto do chip selecionado: preto sobre a cor da liga; o chip "Todas" usa o verde do tema e passa onAccent.
+    var selectedText: Color = .black
     let isSelected: Bool
     let action: () -> Void
 
@@ -1552,7 +1702,7 @@ private struct LeagueChip: View {
         Button(action: action) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundColor(isSelected ? .black : ObsidianTheme.textPrimary)
+                .foregroundColor(isSelected ? selectedText : ObsidianTheme.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(isSelected ? accent : ObsidianTheme.surface, in: Capsule())

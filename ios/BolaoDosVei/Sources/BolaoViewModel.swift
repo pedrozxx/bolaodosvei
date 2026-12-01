@@ -46,7 +46,22 @@ final class BolaoViewModel: ObservableObject {
     @Published var bannerMessage: String?
     private var bannerDismissTask: Task<Void, Never>?
 
+    /// Tema de clube escolhido em Configurações (vale para o aparelho, como no Android).
+    @Published var selectedThemeId: String = UserDefaults.standard.string(forKey: "selected_theme_id")
+        ?? ClubThemesCatalog.defaultTheme.id {
+        didSet { ActiveTheme.preset = ClubThemesCatalog.findById(selectedThemeId) }
+    }
+
+    var activeTheme: AppThemePreset { ClubThemesCatalog.findById(selectedThemeId) }
+
+    func selectTheme(_ theme: AppThemePreset) {
+        UserDefaults.standard.set(theme.id, forKey: "selected_theme_id")
+        selectedThemeId = theme.id
+        showBanner("Tema aplicado: \(theme.name)")
+    }
+
     init() {
+        ActiveTheme.preset = ClubThemesCatalog.findById(selectedThemeId)
         bootstrap()
     }
 
