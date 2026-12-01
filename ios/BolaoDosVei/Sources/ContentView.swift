@@ -867,7 +867,9 @@ private struct ChatRoomView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    // VStack, não Lazy: são no máximo 100 mensagens, e o scrollTo da abertura precisa de
+                    // todas já montadas para cair na última.
+                    VStack(spacing: 10) {
                         if viewModel.chatMessages.isEmpty {
                             Text("Nenhuma mensagem ainda. Mande a primeira resenha!")
                                 .font(.subheadline)
@@ -883,7 +885,14 @@ private struct ChatRoomView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 }
-                .onChange(of: viewModel.chatMessages.count) { _ in
+                // Ao entrar no chat, abre na última mensagem (antes ficava no começo da conversa).
+                .onAppear {
+                    if let last = viewModel.chatMessages.last {
+                        DispatchQueue.main.async { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
+                }
+                // Pela última mensagem, não pela contagem: com 100 mensagens a contagem para de mudar.
+                .onChange(of: viewModel.chatMessages.last?.id) { _ in
                     if let last = viewModel.chatMessages.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
