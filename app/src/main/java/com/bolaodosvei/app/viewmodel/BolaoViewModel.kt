@@ -244,6 +244,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
+                loadPastMatches()
                 _uiState.update { state ->
                     val updatedShop = state.currentUser?.let { user ->
                         repository.creditMatchPoints(user.id, fetchedMatches, state.userPredictions)
@@ -285,7 +286,6 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         weeklyPoints = afterRefresh.userWeeklyPoints
                     )
                 }
-                loadPastMatches()
                 syncRoomNow()
             } finally {
                 _uiState.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
