@@ -196,12 +196,6 @@ struct ContentView: View {
                     .padding(.bottom, 10)
             }
 
-            Color.clear
-                .frame(width: 0, height: 0)
-                .sheet(isPresented: $showSettings) {
-                    SettingsSheet().environmentObject(viewModel)
-                }
-
             if let banner = viewModel.bannerMessage {
                 VStack {
                     Text(banner)
@@ -224,6 +218,9 @@ struct ContentView: View {
                 }
                 .zIndex(50)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheet().environmentObject(viewModel)
         }
     }
 }
