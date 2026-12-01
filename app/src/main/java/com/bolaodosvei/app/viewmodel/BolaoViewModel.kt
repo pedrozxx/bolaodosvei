@@ -425,6 +425,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val updated = repository.updateUserAvatarPhoto(current.id, savedPath) ?: return@launch
+            // Quem saiu da conta enquanto a foto era reduzida: a foto fica na conta dela, mas não reloga ninguém
+            // (com o usuário de volta e os palpites zerados, o próximo palpite apagaria os dela).
+            if (_uiState.value.currentUser?.id != current.id) return@launch
             _uiState.update { state ->
                 state.copy(
                     currentUser = updated,
