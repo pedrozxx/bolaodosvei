@@ -597,7 +597,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 repository.saveProfilePhotoFromUri(current.id, uri)
             }
             if (savedPath == null) {
-                showBanner("Não foi possível carregar a foto selecionada.")
+                // O aviso é para quem escolheu a foto, não para quem entrou depois.
+                if (_uiState.value.currentUser?.id == current.id) showBanner("Não foi possível carregar a foto selecionada.")
                 return@launch
             }
             val updated = repository.updateUserAvatarPhoto(current.id, savedPath) ?: return@launch

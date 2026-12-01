@@ -278,7 +278,6 @@ final class BolaoViewModel: ObservableObject {
     /// Salva a foto na conta de quem a escolheu (`userId`, pego na hora da escolha). Se a pessoa saiu da conta
     /// enquanto a foto baixava ou era reduzida, a foto fica na conta dela, mas ninguém é relogado nem avisado.
     func saveAvatarPhoto(data: Data, userId: String) {
-        guard currentUser?.id == userId else { return }
         let repository = self.repository
         Task {
             // Reduzir a foto é trabalho pesado: fora da thread principal, para a tela não travar.
