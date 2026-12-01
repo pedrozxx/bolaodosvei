@@ -81,6 +81,17 @@ class AppRepository(context: Context) {
         prefs.edit().putString("users_json", arr.toString()).apply()
     }
 
+    fun getSavedAccountSummaries(): List<SavedAccountSummary> =
+        getAllUsers().map { u ->
+            SavedAccountSummary(
+                id = u.id,
+                name = u.name,
+                email = u.email,
+                avatarColorHex = u.avatarColorHex,
+                avatarImagePath = u.avatarImagePath
+            )
+        }
+
     fun registerUser(
         name: String,
         email: String,
@@ -91,8 +102,10 @@ class AppRepository(context: Context) {
         val cleanEmail = email.trim().lowercase()
         val cleanName = name.trim()
         if (cleanName.length < 2) return Result.failure(IllegalArgumentException("Digite seu nome ou apelido."))
-        if (!cleanEmail.contains("@")) return Result.failure(IllegalArgumentException("Digite um e-mail válido."))
-        if (password.length < 4) return Result.failure(IllegalArgumentException("A senha deve ter pelo menos 4 caracteres."))
+        if (!isValidEmail(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Digite um e-mail real e válido (ex: nome@gmail.com)."))
+        }
+        if (password.length < 6) return Result.failure(IllegalArgumentException("A senha deve ter pelo menos 6 caracteres."))
 
         val existing = getAllUsers()
         if (existing.any { it.email.equals(cleanEmail, ignoreCase = true) }) {
@@ -142,23 +155,48 @@ class AppRepository(context: Context) {
 
     fun loginUser(email: String, password: String): Result<UserAccount> {
         val cleanEmail = email.trim().lowercase()
+        if (!isValidEmail(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Digite um e-mail válido."))
+        }
         val allUsers = getAllUsers()
-        val user = allUsers.firstOrNull { u ->
-            u.email.equals(cleanEmail, ignoreCase = true) && matchesPassword(u.password, password)
+        val user = allUsers.firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }
+            ?: return Result.failure(IllegalArgumentException("Nenhuma conta encontrada com este e-mail. Crie uma conta primeiro."))
+
+        if (!matchesPassword(user.password, password)) {
+            return Result.failure(IllegalArgumentException("Senha incorreta. Use 'Esqueci minha senha?' para redefinir."))
         }
-        return if (user != null) {
-            val migrated = if (!user.password.startsWith("sha256s:")) {
-                val updated = user.copy(password = hashPasswordSalted(password))
-                saveUsers(allUsers.map { if (it.id == user.id) updated else it })
-                updated
-            } else {
-                user
-            }
-            prefs.edit().putString("current_user_id", migrated.id).apply()
-            Result.success(migrated)
+
+        val migrated = if (!user.password.startsWith("sha256s:")) {
+            val updated = user.copy(password = hashPasswordSalted(password))
+            saveUsers(allUsers.map { if (it.id == user.id) updated else it })
+            updated
         } else {
-            Result.failure(IllegalArgumentException("E-mail ou senha incorretos."))
+            user
         }
+        prefs.edit().putString("current_user_id", migrated.id).apply()
+        return Result.success(migrated)
+    }
+
+    fun resetPassword(email: String, accountName: String, newPassword: String): Result<UserAccount> {
+        val cleanEmail = email.trim().lowercase()
+        val cleanName = accountName.trim()
+        if (!isValidEmail(cleanEmail)) {
+            return Result.failure(IllegalArgumentException("Digite um e-mail válido."))
+        }
+        val allUsers = getAllUsers()
+        val user = allUsers.firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }
+            ?: return Result.failure(IllegalArgumentException("Nenhuma conta cadastrada com este e-mail."))
+
+        if (!user.name.trim().equals(cleanName, ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("Nome não confere com o cadastro desta conta."))
+        }
+        if (newPassword.length < 6) {
+            return Result.failure(IllegalArgumentException("A nova senha deve ter pelo menos 6 caracteres."))
+        }
+
+        val updated = user.copy(password = hashPasswordSalted(newPassword))
+        saveUsers(allUsers.map { if (it.id == user.id) updated else it })
+        return Result.success(updated)
     }
 
     fun logout() {

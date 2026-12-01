@@ -9,6 +9,7 @@ import com.bolaodosvei.app.model.TeamInfo
 import com.bolaodosvei.app.model.calculatePredictionPoints
 import com.bolaodosvei.app.model.computeMatchOracle
 import com.bolaodosvei.app.model.isNewerVersion
+import com.bolaodosvei.app.model.isValidEmail
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -109,5 +110,26 @@ class BolaoCoreTest {
         assertFalse(isNewerVersion("v1.1.0", "1.1.0"))
         assertFalse(isNewerVersion("1.0.9", "1.1.0"))
         assertFalse(isNewerVersion("0.9.9", "1.0.0"))
+    }
+
+    @Test
+    fun isValidEmail_acceptsRealEmailsAndRejectsInvalidOnes() {
+        assertTrue(isValidEmail("italo.silva@gmail.com"))
+        assertTrue(isValidEmail("joao_123@hotmail.com"))
+        assertTrue(isValidEmail("maria@outlook.com"))
+        assertTrue(isValidEmail("torcedor@uol.com.br"))
+        assertTrue(isValidEmail("contato@empresa.com.br"))
+        assertTrue(isValidEmail("dev@proton.me"))
+
+        assertFalse(isValidEmail(""))
+        assertFalse(isValidEmail("semarroba"))
+        assertFalse(isValidEmail("a@b"))
+        assertFalse(isValidEmail("a@b.c"))
+        assertFalse(isValidEmail("user@domain"))
+        assertFalse(isValidEmail("a..b@gmail.com"))
+        assertFalse(isValidEmail("user name@gmail.com"))
+        assertFalse(isValidEmail("teste@teste.teste"))
+        assertFalse(isValidEmail("user@fake.com"))
+        assertFalse(isValidEmail("@gmail.com"))
     }
 }

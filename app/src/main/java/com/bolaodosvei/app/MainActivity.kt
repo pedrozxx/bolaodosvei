@@ -120,9 +120,13 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (user == null) {
                 LoginScreen(
+                    savedAccounts = state.savedAccounts,
                     onLogin = { email, pass -> viewModel.login(email, pass) },
                     onRegister = { name, email, pass, colorHex, league ->
                         viewModel.register(name, email, pass, colorHex, league)
+                    },
+                    onResetPassword = { email, name, newPass ->
+                        viewModel.resetPassword(email, name, newPass)
                     }
                 )
             } else if (showSettings) {

@@ -156,6 +156,14 @@ data class UserAccount(
     val avatarImagePath: String? = null
 )
 
+data class SavedAccountSummary(
+    val id: String,
+    val name: String,
+    val email: String,
+    val avatarColorHex: Long,
+    val avatarImagePath: String? = null
+)
+
 data class FriendBolao(
     val id: String,
     val name: String,
@@ -469,3 +477,51 @@ fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
 /** Pontos que já podem virar crédito permanente na loja: só com o jogo encerrado (placar parcial ainda muda). */
 fun creditablePredictionPoints(match: Match, prediction: Prediction?): Int =
     if (match.status == MatchStatus.FINISHED) calculatePredictionPoints(match, prediction) else 0
+
+private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$")
+
+private val BOGUS_EMAIL_DOMAINS = setOf(
+    "teste.com", "test.com", "example.com", "fake.com", "email.com", "mail.com",
+    "a.com", "aa.aa", "teste.teste", "abc.abc", "teste.com.br", "test.com.br", "fake.com.br"
+)
+
+private val KNOWN_EMAIL_PROVIDERS = setOf(
+    "gmail.com", "googlemail.com", "hotmail.com", "outlook.com", "live.com", "msn.com",
+    "yahoo.com", "yahoo.com.br", "icloud.com", "me.com", "uol.com.br", "bol.com.br",
+    "terra.com.br", "ig.com.br", "globo.com", "globomail.com", "proton.me",
+    "protonmail.com", "zoho.com", "aol.com"
+)
+
+private val ALLOWED_EMAIL_SUFFIXES = listOf(
+    ".com.br", ".org.br", ".net.br", ".edu.br", ".gov.br",
+    ".com", ".org", ".net", ".edu", ".gov", ".io", ".dev", ".me", ".br", ".app", ".co"
+)
+
+/** Validates that an email has a strict real-world format and plausible domain/TLD. */
+fun isValidEmail(email: String): Boolean {
+    val clean = email.trim()
+    if (clean.isEmpty() || clean.length > 254 || clean.any { it.isWhitespace() }) return false
+    if (clean.contains("..")) return false
+    if (!EMAIL_REGEX.matches(clean)) return false
+
+    val atIndex = clean.indexOf('@')
+    if (atIndex <= 0) return false
+    val local = clean.substring(0, atIndex)
+    val domain = clean.substring(atIndex + 1).lowercase()
+
+    if (local.length !in 2..64 || local.startsWith('.') || local.endsWith('.')) return false
+    if (domain.startsWith('.') || domain.endsWith('.')) return false
+    if (domain in BOGUS_EMAIL_DOMAINS) return false
+
+    val tld = domain.substringAfterLast('.', "")
+    if (tld.length < 2 || !tld.all { it.isLetter() }) return false
+
+    val labels = domain.split('.')
+    if (labels.any { it.isEmpty() }) return false
+    if (labels.first().length < 2) return false
+
+    if (domain in KNOWN_EMAIL_PROVIDERS) return true
+    return ALLOWED_EMAIL_SUFFIXES.any { suffix ->
+        domain.endsWith(suffix) && domain.length > suffix.length + 1
+    }
+}

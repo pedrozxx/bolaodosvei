@@ -55,7 +55,8 @@ data class BolaoUiState(
     val isDownloadingUpdate: Boolean = false,
     val updateDownloadProgress: Float = 0f,
     val updateError: String? = null,
-    val roomPin: String = ""
+    val roomPin: String = "",
+    val savedAccounts: List<SavedAccountSummary> = emptyList()
 ) {
     val userTotalPoints: Int
         get() = userWeeklyPoints
@@ -121,7 +122,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             currentWeekLabel = repository.currentWeekLabel(),
             userWeeklyPoints = initialWeeklyPair.first,
             lastWeekResult = initialWeeklyPair.second,
-            roomPin = repository.loadRoomPin()
+            roomPin = repository.loadRoomPin(),
+            savedAccounts = repository.getSavedAccountSummaries()
         )
 
         MatchSyncWorker.schedulePeriodicSync(application)
@@ -449,6 +451,14 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         return result
     }
 
+    fun resetPassword(email: String, accountName: String, newPassword: String): Result<UserAccount> {
+        val result = repository.resetPassword(email, accountName, newPassword)
+        result.onSuccess {
+            _uiState.update { it.copy(savedAccounts = repository.getSavedAccountSummaries()) }
+        }
+        return result
+    }
+
     private fun onUserAuthenticated(user: UserAccount) {
         val preds = repository.loadPredictions(user.id)
         val room = _uiState.value.roomState.roomCode
@@ -467,7 +477,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 userStats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, preds),
                 currentWeekLabel = repository.currentWeekLabel(),
                 userWeeklyPoints = weeklyPair.first,
-                lastWeekResult = weeklyPair.second
+                lastWeekResult = weeklyPair.second,
+                savedAccounts = repository.getSavedAccountSummaries()
             )
         }
         viewModelScope.launch {
@@ -497,7 +508,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 chatMessages = repository.loadLocalChat(state.roomState.roomCode, null),
                 dailyChallenges = computeDailyChallenges(null, state.matches, emptyMap()),
                 userStats = UserStats(),
-                userWeeklyPoints = 0
+                userWeeklyPoints = 0,
+                savedAccounts = repository.getSavedAccountSummaries()
             )
         }
     }
@@ -515,7 +527,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                             name = "${updatedUser.name} (Você)",
                             avatarColorHex = updatedUser.avatarColorHex
                         ) else p
-                    }
+                    },
+                    savedAccounts = repository.getSavedAccountSummaries()
                 )
             }
             showBanner("Perfil atualizado com sucesso")
@@ -552,7 +565,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                             avatarImagePath = savedPath,
                             avatarPhotoBase64 = thumbBase64
                         ) else p
-                    }
+                    },
+                    savedAccounts = repository.getSavedAccountSummaries()
                 )
             }
             val snap = _uiState.value
