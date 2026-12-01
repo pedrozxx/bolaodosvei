@@ -60,10 +60,11 @@ fun ChatScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    // Chave = id da última mensagem: com 100 mensagens (o limite guardado) a contagem para de mudar
-    // e a mensagem nova não rolava mais a tela. Ao abrir o chat, vai direto ao fim, sem animar a descida.
+    // Chave = contagem E id da última: com 100 mensagens (o limite guardado) a contagem para de mudar, e o
+    // id da última sozinho trava se alguém com o relógio adiantado ficar "por último" (a ordem é pelo
+    // horário do aparelho de quem mandou). Ao abrir o chat, vai direto ao fim, sem animar a descida.
     var openedAtEnd by remember { mutableStateOf(false) }
-    LaunchedEffect(messages.lastOrNull()?.id) {
+    LaunchedEffect(messages.size, messages.lastOrNull()?.id) {
         if (messages.isEmpty()) return@LaunchedEffect
         if (openedAtEnd) {
             listState.animateScrollToItem(messages.lastIndex)

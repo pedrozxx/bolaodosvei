@@ -841,6 +841,7 @@ private struct StandingsView: View {
 private struct ChatRoomView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var draftMessage = ""
+    @State private var openedAtEnd = false
 
     private let quickReactions = [
         "⚽ GOLAÇO!",
@@ -888,13 +889,19 @@ private struct ChatRoomView: View {
                 // Ao entrar no chat, abre na última mensagem (antes ficava no começo da conversa).
                 .onAppear {
                     if let last = viewModel.chatMessages.last {
+                        openedAtEnd = true
                         DispatchQueue.main.async { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
-                // Pela última mensagem, não pela contagem: com 100 mensagens a contagem para de mudar.
-                .onChange(of: viewModel.chatMessages.last?.id) { _ in
-                    if let last = viewModel.chatMessages.last {
+                // Contagem E última: com 100 mensagens a contagem para de mudar, e a última sozinha trava se
+                // alguém com o relógio adiantado ficar "por último". Primeira carga vai ao fim sem animar.
+                .onChange(of: "\(viewModel.chatMessages.count)|\(viewModel.chatMessages.last?.id ?? "")") { _ in
+                    guard let last = viewModel.chatMessages.last else { return }
+                    if openedAtEnd {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    } else {
+                        openedAtEnd = true
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
             }
