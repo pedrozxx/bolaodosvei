@@ -158,6 +158,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Dia (yyyyMMdd) em que os anteriores foram carregados por completo; muda à meia-noite e força nova busca. */
     private var pastMatchesDay: String? = null
+    /** Última busca automática: carga incompleta (liga sem resposta, jogo ainda ao vivo) tenta de novo, mas não a cada minuto. */
+    private var pastMatchesTriedAt = 0L
 
     private fun todayKey(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
 
@@ -169,6 +171,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     fun loadPastMatches(fromUser: Boolean = false) {
         val day = todayKey() // antes da busca: uma busca que atravessa a meia-noite não marca o dia seguinte
         if (_uiState.value.isLoadingPastMatches || pastMatchesDay == day) return
+        val now = System.currentTimeMillis()
+        // Sozinho (sem ser o toque no filtro): só com alguém logado para creditar, e uma vez a cada 10 min.
+        // ponytail: intervalo fixo, sem backoff; 49 consultas a cada 10 min no pior caso (ESPN instável o dia todo).
+        if (!fromUser && (_uiState.value.currentUser == null || now - pastMatchesTriedAt < 10 * 60_000L)) return
+        pastMatchesTriedAt = now
         _uiState.update { it.copy(isLoadingPastMatches = true) }
         viewModelScope.launch {
             try {
@@ -543,6 +550,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onUserAuthenticated(user: UserAccount) {
         pastMatchesDay = null // os anteriores carregados eram de outra conta (ou de ninguém)
+        pastMatchesTriedAt = 0L
         val preds = repository.loadPredictions(user.id)
         val room = _uiState.value.roomState.roomCode
         val updatedShop = repository.creditMatchPoints(user.id, _uiState.value.matches, preds)
@@ -584,6 +592,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     fun logout() {
         repository.logout()
         pastMatchesDay = null
+        pastMatchesTriedAt = 0L
         _uiState.update { state ->
             state.copy(
                 currentUser = null,
