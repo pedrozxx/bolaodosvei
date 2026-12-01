@@ -84,6 +84,15 @@ private struct CachedAsyncImage<Placeholder: View>: View {
 
 // MARK: - Design Tokens (OriginKit / Templens / Skiper Matte Obsidian)
 
+/// Cores do escudo do perfil (cadastro e Editar Perfil), com o nome que o VoiceOver lê.
+private let avatarPalette: [UInt64] = [
+    0xFF00C853, 0xFF38BDF8, 0xFFF59E0B, 0xFFEF4444, 0xFFA855F7, 0xFF06B6D4
+]
+private let avatarColorNames: [UInt64: String] = [
+    0xFF00C853: "verde", 0xFF38BDF8: "azul", 0xFFF59E0B: "âmbar",
+    0xFFEF4444: "vermelho", 0xFFA855F7: "roxo", 0xFF06B6D4: "ciano"
+]
+
 private enum ObsidianTheme {
     static let background = Color(rgbHex: 0x09090B)
     static let surface = Color(rgbHex: 0x121216)
@@ -121,6 +130,7 @@ private enum AppTab: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var selectedTab: AppTab = .bolao
+    @State private var showSettings = false
 
     private var accent: Color { viewModel.selectedTheme.accentColor }
 
@@ -142,11 +152,24 @@ struct ContentView: View {
                 AuthGateView()
             } else {
                 VStack(spacing: 0) {
-                    DynamicIslandTicker(
-                        matches: viewModel.matches,
-                        accent: accent,
-                        themeTag: viewModel.selectedTheme.badgeTag
-                    )
+                    HStack(spacing: 8) {
+                        DynamicIslandTicker(
+                            matches: viewModel.matches,
+                            accent: accent,
+                            themeTag: viewModel.selectedTheme.badgeTag
+                        )
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "gearshape.fill")
+                                .font(.headline)
+                                .foregroundColor(ObsidianTheme.textPrimary)
+                                .frame(width: 40, height: 40)
+                                .background(ObsidianTheme.surfaceElevated, in: Circle())
+                                .overlay(Circle().stroke(ObsidianTheme.border, lineWidth: 1))
+                        }
+                        .accessibilityLabel("Configurações")
+                    }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 6)
@@ -173,6 +196,12 @@ struct ContentView: View {
                     .padding(.bottom, 10)
             }
 
+            Color.clear
+                .frame(width: 0, height: 0)
+                .sheet(isPresented: $showSettings) {
+                    SettingsSheet().environmentObject(viewModel)
+                }
+
             if let banner = viewModel.bannerMessage {
                 VStack {
                     Text(banner)
@@ -195,6 +224,148 @@ struct ContentView: View {
                 }
                 .zIndex(50)
             }
+        }
+    }
+}
+
+// MARK: - Configurações (Editar Perfil)
+
+private struct SettingsSheet: View {
+    @EnvironmentObject private var viewModel: BolaoViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var colorHex: UInt64 = 0xFF00C853
+    @State private var league: League = .brasileirao
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var hasChanges: Bool {
+        guard let user = viewModel.currentUser else { return false }
+        return trimmedName != user.name || colorHex != user.avatarColorHex || league != user.favoriteLeague
+    }
+
+    var body: some View {
+        ZStack {
+            ObsidianTheme.background.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Text("Configurações")
+                            .font(.title2.bold())
+                            .foregroundColor(ObsidianTheme.textPrimary)
+                        Spacer()
+                        Button("Fechar") { dismiss() }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(ObsidianTheme.emerald)
+                    }
+
+                    Text("Editar Perfil")
+                        .font(.headline)
+                        .foregroundColor(ObsidianTheme.textPrimary)
+
+                    if let user = viewModel.currentUser {
+                        HStack(spacing: 14) {
+                            UserAvatarView(
+                                name: trimmedName.isEmpty ? user.name : trimmedName,
+                                colorHex: colorHex,
+                                photoPath: user.avatarImagePath,
+                                frameId: viewModel.shopState.equippedFrameId,
+                                size: 56
+                            )
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(trimmedName.isEmpty ? user.name : trimmedName)
+                                    .font(.headline)
+                                    .foregroundColor(ObsidianTheme.textPrimary)
+                                Text(user.email)
+                                    .font(.caption)
+                                    .foregroundColor(ObsidianTheme.textSecondary)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Nome ou apelido")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(ObsidianTheme.textSecondary)
+                        TextField("Seu nome ou apelido", text: $name)
+                            .textInputAutocapitalization(.words)
+                            .textFieldStyle(ObsidianTextFieldStyle())
+                        if trimmedName.count < 2 {
+                            Text("O nome precisa de pelo menos 2 letras.")
+                                .font(.caption2)
+                                .foregroundColor(ObsidianTheme.crimson)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Cor do escudo")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(ObsidianTheme.textSecondary)
+                        HStack(spacing: 12) {
+                            ForEach(avatarPalette, id: \.self) { hex in
+                                Button {
+                                    colorHex = hex
+                                } label: {
+                                    Circle()
+                                        .fill(Color(argbHex: hex))
+                                        .frame(width: 32, height: 32)
+                                        .overlay(Circle().stroke(Color.white, lineWidth: colorHex == hex ? 2.5 : 0))
+                                }
+                                .accessibilityLabel("Cor \(avatarColorNames[hex] ?? "")")
+                                .accessibilityAddTraits(colorHex == hex ? .isSelected : [])
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Liga favorita")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(ObsidianTheme.textSecondary)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(League.allCases) { item in
+                                    Button {
+                                        league = item
+                                    } label: {
+                                        Text(item.shortName)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundColor(league == item ? .black : ObsidianTheme.textPrimary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(
+                                                league == item ? item.accentColor : ObsidianTheme.surfaceElevated,
+                                                in: Capsule()
+                                            )
+                                    }
+                                    .accessibilityAddTraits(league == item ? .isSelected : [])
+                                }
+                            }
+                        }
+                    }
+
+                    Button {
+                        viewModel.updateProfile(name: trimmedName, colorHex: colorHex, favoriteLeague: league)
+                        dismiss()
+                    } label: {
+                        Text("Salvar perfil")
+                            .font(.headline)
+                            .foregroundColor(.black)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .disabled(trimmedName.count < 2 || !hasChanges)
+                    .opacity(trimmedName.count < 2 || !hasChanges ? 0.5 : 1)
+                }
+                .padding(20)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear {
+            guard let user = viewModel.currentUser else { return }
+            name = user.name
+            colorHex = user.avatarColorHex
+            league = user.favoriteLeague
         }
     }
 }
@@ -317,10 +488,6 @@ private struct AuthGateView: View {
     @State private var password = ""
     @State private var selectedLeague: League = .brasileirao
     @State private var selectedColorHex: UInt64 = 0xFF00C853
-
-    private let avatarPalette: [UInt64] = [
-        0xFF00C853, 0xFF38BDF8, 0xFFF59E0B, 0xFFEF4444, 0xFFA855F7, 0xFF06B6D4
-    ]
 
     var body: some View {
         ScrollView {
