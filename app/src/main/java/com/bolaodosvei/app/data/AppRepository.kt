@@ -1287,6 +1287,30 @@ class AppRepository(context: Context) {
     // --- Live Data Fetcher (ESPN Public JSON API with Real Club Crests & Local Timezone) ---
 
     /**
+     * Jogos ENCERRADOS dos últimos [days] dias (ontem para trás), para o filtro "Anteriores" e para creditar
+     * os pontos de jogo que terminou depois da meia-noite. Consulta também a data de hoje na ESPN, onde caem
+     * os jogos da noite de ontem no fuso daqui. null = nenhuma requisição respondeu.
+     */
+    suspend fun fetchPastMatches(days: Int = 7): List<Match>? = withContext(Dispatchers.IO) {
+        val localTz = TimeZone.getDefault()
+        val todayCal = Calendar.getInstance(localTz)
+        val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }
+        val dateParams = (0..days).map { back ->
+            val cal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -back) }
+            espnDateFmt.format(cal.time)
+        }
+        val results = coroutineScope {
+            League.entries.flatMap { league ->
+                dateParams.map { dateParam ->
+                    async { fetchEspnScoreboardForDate(league, dateParam, todayCal, localTz, window = -days..-1) }
+                }
+            }.awaitAll()
+        }
+        if (results.all { it == null }) return@withContext null
+        results.filterNotNull().flatten().filter { it.status == MatchStatus.FINISHED }.distinctBy { it.id }
+    }
+
+    /**
      * null = nenhuma requisição à ESPN respondeu (sem rede ou ESPN fora); lista vazia = respondeu e não há jogos.
      * Liga com alguma data sem resposta fica com os jogos dela em [previous], em vez de sumir da tela.
      */
@@ -1409,7 +1433,8 @@ class AppRepository(context: Context) {
         league: League,
         dateParam: String,
         todayCal: Calendar,
-        localTz: TimeZone
+        localTz: TimeZone,
+        window: IntRange = 0..3
     ): List<Match>? {
         val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.espnSlug}/scoreboard?dates=$dateParam"
         val body = httpGet(url) ?: return null
@@ -1446,11 +1471,12 @@ class AppRepository(context: Context) {
                 // Keep matches happening today..+3 days in local time (or currently LIVE/HALFTIME)
                 val isLiveNow = matchStatus == MatchStatus.LIVE || matchStatus == MatchStatus.HALFTIME
                 val rawOffset = parsedDate?.let { computeDayOffset(it, todayCal, localTz) }
-                if (!isLiveNow && (rawOffset == null || rawOffset !in 0..3)) {
+                if (!isLiveNow && (rawOffset == null || rawOffset !in window)) {
                     continue
                 }
                 val dayOffset = if (isLiveNow && (rawOffset == null || rawOffset < 0)) 0 else (rawOffset ?: 0)
                 val dateLabel = when (dayOffset) {
+                    -1 -> "Ontem"
                     0 -> "Hoje"
                     1 -> "Amanhã"
                     else -> if (parsedDate != null) localDateFmt.format(parsedDate) else "Em breve"

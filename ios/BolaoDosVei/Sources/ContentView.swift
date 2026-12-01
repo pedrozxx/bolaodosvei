@@ -446,9 +446,18 @@ private struct BolaoMatchesView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var compareMatch: Match?
 
+    private var emptyMessage: String {
+        guard viewModel.selectedDayFilter == .past else { return "Nenhum jogo encontrado para este filtro." }
+        return viewModel.isLoadingPastMatches
+            ? "Carregando os últimos 7 dias…"
+            : "Nenhum palpite seu em jogos dos últimos 7 dias."
+    }
+
     private var filteredMatches: [Match] {
         let base: [Match]
         switch viewModel.selectedDayFilter {
+        case .past:
+            base = pastPredictionHistory(viewModel.pastMatches ?? [], predictions: viewModel.predictions)
         case .today:
             base = viewModel.matches
         case .tomorrow:
@@ -522,7 +531,7 @@ private struct BolaoMatchesView: View {
                         Image(systemName: "sportscourt")
                             .font(.title)
                             .foregroundColor(ObsidianTheme.textSecondary)
-                        Text("Nenhum jogo encontrado para este filtro.")
+                        Text(emptyMessage)
                             .font(.subheadline)
                             .foregroundColor(ObsidianTheme.textSecondary)
                     }

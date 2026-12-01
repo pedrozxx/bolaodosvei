@@ -122,6 +122,7 @@ enum MatchStatus: String, Codable {
 }
 
 enum MatchDayFilter: String, CaseIterable, Identifiable {
+    case past = "Anteriores"
     case today = "Hoje"
     case tomorrow = "Amanhã"
     case upcoming = "Próximos"
@@ -254,6 +255,13 @@ func espnMatchStatus(state: String, detail: String, completed: Bool) -> MatchSta
 /// - 5 pts: correct outcome (win/draw/loss)
 /// - 0 pts: miss or match still scheduled
 /// - x2 multiplier when `prediction.isJoker` is true
+/// Filtro "Anteriores": só jogos encerrados em que você palpitou, do mais recente para o mais antigo.
+/// Igual a pastPredictionHistory em Models.kt.
+func pastPredictionHistory(_ past: [Match], predictions: [String: Prediction]) -> [Match] {
+    past.filter { $0.status == .finished && predictions[$0.id] != nil }
+        .sorted { ($0.dayOffset, $0.kickoffTime) > ($1.dayOffset, $1.kickoffTime) }
+}
+
 func calculatePredictionPoints(match: Match, prediction: Prediction?) -> Int {
     guard let prediction = prediction, match.status != .scheduled else {
         return 0

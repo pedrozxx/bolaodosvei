@@ -26,6 +26,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
+    /** Jogos encerrados dos últimos 7 dias (filtro "Anteriores"); null = ainda não carregou nesta sessão. */
+    val pastMatches: List<Match>? = null,
+    val isLoadingPastMatches: Boolean = false,
     /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
     val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
@@ -130,6 +133,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         MatchSyncWorker.schedulePeriodicSync(application)
         refreshLiveData()
         startLiveEngine()
+        loadPastMatches() // uma vez por sessão: credita jogo que terminou depois da meia-noite
         if (savedRoom.isNotBlank() && hasServer) {
             refreshChat()
         }
@@ -151,6 +155,23 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 "1.0.0"
             }
         }
+    /** Busca os encerrados dos últimos 7 dias uma vez por sessão e credita os pontos que faltavam. */
+    fun loadPastMatches() {
+        val snap = _uiState.value
+        if (snap.isLoadingPastMatches || snap.pastMatches != null) return
+        _uiState.update { it.copy(isLoadingPastMatches = true) }
+        viewModelScope.launch {
+            val past = repository.fetchPastMatches(days = 7)
+            _uiState.update { state ->
+                if (past == null) return@update state.copy(isLoadingPastMatches = false)
+                val shop = state.currentUser?.let { user ->
+                    repository.creditMatchPoints(user.id, past, state.userPredictions)
+                } ?: state.shopState
+                state.copy(pastMatches = past, isLoadingPastMatches = false, shopState = shop)
+            }
+            if (past == null) showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
+        }
+    }
 
     private fun buildRoomStatusText(roomCode: String, hasServer: Boolean, count: Int?): String {
         if (roomCode.isBlank()) {
