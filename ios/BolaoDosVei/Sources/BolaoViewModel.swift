@@ -308,7 +308,7 @@ final class BolaoViewModel: ObservableObject {
         if let day = pastMatchesDay, Calendar.current.isDateInToday(day) { return }
         isLoadingPastMatches = true
         Task {
-            if let past = await repository.fetchPastMatches(days: 7) {
+            if let past = await repository.fetchPastMatches() {
                 pastMatches = past.matches
                 if past.complete { pastMatchesDay = Date() }
                 if let user = currentUser {

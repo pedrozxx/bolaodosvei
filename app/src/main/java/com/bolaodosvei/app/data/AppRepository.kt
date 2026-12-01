@@ -1290,12 +1290,13 @@ class AppRepository(context: Context) {
     data class PastMatches(val matches: List<Match>, val complete: Boolean)
 
     /**
-     * Jogos ENCERRADOS dos últimos [days] dias (ontem para trás), para o filtro "Anteriores" e para creditar
+     * Jogos ENCERRADOS dos últimos 7 dias (ontem para trás), para o filtro "Anteriores" e para creditar
      * os pontos de jogo que terminou depois da meia-noite. A ESPN agrupa pelo dia dos EUA; no fuso do Brasil
-     * o jogo da noite cai na mesma data, então basta consultar de ontem a [days] dias atrás.
+     * o jogo da noite cai na mesma data, então basta consultar de ontem a 7 dias atrás.
      * null = nenhuma requisição respondeu.
      */
-    suspend fun fetchPastMatches(days: Int = 7): PastMatches? = withContext(Dispatchers.IO) {
+    suspend fun fetchPastMatches(): PastMatches? = withContext(Dispatchers.IO) {
+        val days = 7
         val localTz = TimeZone.getDefault()
         val todayCal = Calendar.getInstance(localTz)
         val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }

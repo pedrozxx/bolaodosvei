@@ -249,10 +249,10 @@ func espnMatchStatus(state: String, detail: String, completed: Bool) -> MatchSta
     return .scheduled
 }
 
-/// Filtro "Anteriores": só jogos encerrados em que você palpitou, do mais recente para o mais antigo.
+/// Filtro "Anteriores": dos encerrados (fetchPastMatches só traz esses), os que você palpitou, do mais recente para o mais antigo.
 /// Igual a pastPredictionHistory em Models.kt.
 func pastPredictionHistory(_ past: [Match], predictions: [String: Prediction]) -> [Match] {
-    past.filter { $0.status == .finished && predictions[$0.id] != nil }
+    past.filter { predictions[$0.id] != nil }
         .sorted { ($0.dayOffset, $0.kickoffTime) > ($1.dayOffset, $1.kickoffTime) }
 }
 
