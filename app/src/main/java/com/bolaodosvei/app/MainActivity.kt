@@ -32,22 +32,26 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bolaodosvei.app.model.League
+import com.bolaodosvei.app.model.MatchStatus
 import com.bolaodosvei.app.model.ShopCatalog
 import com.bolaodosvei.app.ui.components.BolaoLogoBadge
 import com.bolaodosvei.app.ui.components.ClubThemeBackdrop
 import com.bolaodosvei.app.ui.components.GoalAnimationOverlay
 import com.bolaodosvei.app.ui.components.LiveTickerBar
 import com.bolaodosvei.app.ui.components.SplashIntroOverlay
+import com.bolaodosvei.app.ui.components.UpdateAvailableDialog
 import com.bolaodosvei.app.ui.screens.*
 import com.bolaodosvei.app.ui.theme.*
 import com.bolaodosvei.app.viewmodel.BolaoViewModel
@@ -265,6 +269,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         MainTab.BOLAO -> MatchesAndPredictionsScreen(
                             matches = state.matches,
                             upcomingMatches = state.upcomingMatches,
+                            standings = state.standings,
                             userPredictions = state.userPredictions,
                             participants = state.participants,
                             selectedLeagueFilter = bolaoLeagueFilter,
@@ -299,24 +304,42 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             onEquipItem = { itemId -> viewModel.equipShopItem(itemId) }
                         )
                         MainTab.PERFIL -> Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
+                            // OriginKit CircleShape Segmented Switch for GroupSubTab
+                            val segActiveBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
+                            val segActiveFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+                            Surface(
+                                shape = CircleShape,
+                                color = activeTheme.surfaceColor,
+                                border = BorderStroke(1.dp, activeTheme.borderColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
-                                GroupSubTab.entries.forEach { subTab ->
-                                    val selected = subTab == groupSubTab
-                                    Button(
-                                        onClick = { groupSubTab = subTab },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (selected) activeTheme.accentColor else activeTheme.cardColor,
-                                            contentColor = if (selected) onAccentForeground else activeTheme.textSecondaryColor
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(subTab.label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    GroupSubTab.entries.forEach { subTab ->
+                                        val selected = subTab == groupSubTab
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (selected) segActiveBg else Color.Transparent,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .clickable { groupSubTab = subTab }
+                                        ) {
+                                            Text(
+                                                text = subTab.label,
+                                                color = if (selected) segActiveFg else activeTheme.textSecondaryColor,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 9.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -326,6 +349,10 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     matches = state.matches,
                                     roomState = state.roomState,
                                     roomSyncStatus = state.roomSyncStatus,
+                                    currentWeekLabel = state.currentWeekLabel,
+                                    lastWeekResult = state.lastWeekResult,
+                                    roomPin = state.roomPin,
+                                    onSetRoomPin = { pin -> viewModel.setRoomPin(pin) },
                                     onJoinRoom = { code -> viewModel.joinRoom(code) },
                                     onCreateRoom = { viewModel.createNewRoom() },
                                     onLeaveRoom = { viewModel.leaveRoom() },
@@ -356,6 +383,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
             }
 
             // Skiper UI Floating Pill Dock Navigation
+            val hasPendingPredictions = remember(state.matches, state.userPredictions) {
+                state.matches.any { it.status == MatchStatus.SCHEDULED && !state.userPredictions.containsKey(it.id) }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -390,12 +420,24 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                         vertical = 9.dp
                                     )
                                 ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = if (selected) pillFg else activeTheme.textSecondaryColor,
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                    Box {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                            tint = if (selected) pillFg else activeTheme.textSecondaryColor,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        if (tab == MainTab.BOLAO && hasPendingPredictions) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 2.dp, y = (-2).dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFF59E0B))
+                                            )
+                                        }
+                                    }
                                     AnimatedVisibility(
                                         visible = selected,
                                         enter = fadeIn(tween(180)) + expandHorizontally(tween(180)),
@@ -427,6 +469,18 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                 )
             }
                 }
+            }
+
+            // In-App Update Modal (GitHub Releases Auto-Updater)
+            state.availableUpdate?.let { updateInfo ->
+                UpdateAvailableDialog(
+                    update = updateInfo,
+                    isDownloading = state.isDownloadingUpdate,
+                    progress = state.updateDownloadProgress,
+                    errorMessage = state.updateError,
+                    onConfirmUpdate = { viewModel.startDownloadAndInstallUpdate() },
+                    onDismiss = { viewModel.dismissUpdateDialog() }
+                )
             }
 
             // Loading screen: pure black background with a spinning ball in the center

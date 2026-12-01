@@ -1,5 +1,7 @@
 package com.bolaodosvei.app.ui.components
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -155,7 +158,8 @@ fun UserAvatarBadge(
     photoPath: String? = null,
     frameAccentHex: Long? = null,
     modifier: Modifier = Modifier,
-    frameId: String? = null
+    frameId: String? = null,
+    photoBase64: String? = null
 ) {
     val initials = name
         .trim()
@@ -226,6 +230,31 @@ fun UserAvatarBadge(
                         )
                     }
                 )
+            } else if (!photoBase64.isNullOrBlank()) {
+                val decodedBitmap = remember(photoBase64) {
+                    runCatching {
+                        val cleaned = photoBase64.substringAfter("base64,", photoBase64).trim()
+                        val bytes = Base64.decode(cleaned, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }.getOrNull()
+                }
+                if (decodedBitmap != null) {
+                    Image(
+                        bitmap = decodedBitmap,
+                        contentDescription = "Foto de $name",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Text(
+                        text = initials,
+                        color = Color.White,
+                        fontSize = (size.value * 0.34f).sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             } else {
                 Text(
                     text = initials,

@@ -10,7 +10,7 @@ on:
 
 jobs:
   server-check:
-    name: Node.js Server Syntax Check
+    name: Node.js Server Syntax & Unit Tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -24,8 +24,11 @@ jobs:
       - name: Check server.js syntax
         run: node --check server/server.js
 
+      - name: Run server unit tests
+        run: node --test server/server.test.js
+
   android-build:
-    name: Android Debug Build
+    name: Android Unit Tests & Debug Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -42,5 +45,5 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Build Android Debug APK
-        run: gradle assembleDebug
+      - name: Run Android Unit Tests & Build Debug APK
+        run: gradle testDebugUnitTest assembleDebug

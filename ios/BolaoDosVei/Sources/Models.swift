@@ -293,8 +293,11 @@ struct FriendBolao: Identifiable, Hashable {
     let predictions: [String: Prediction]
     let isCurrentUser: Bool
     let avatarImagePath: String?
+    let avatarPhotoBase64: String?
     let equippedFrameId: String?
     let equippedTitle: String?
+    let weeklyPoints: Int
+    let weekId: String
 
     init(
         id: String,
@@ -304,8 +307,11 @@ struct FriendBolao: Identifiable, Hashable {
         predictions: [String: Prediction],
         isCurrentUser: Bool = false,
         avatarImagePath: String? = nil,
+        avatarPhotoBase64: String? = nil,
         equippedFrameId: String? = nil,
-        equippedTitle: String? = nil
+        equippedTitle: String? = nil,
+        weeklyPoints: Int = 0,
+        weekId: String = ""
     ) {
         self.id = id
         self.name = name
@@ -314,8 +320,164 @@ struct FriendBolao: Identifiable, Hashable {
         self.predictions = predictions
         self.isCurrentUser = isCurrentUser
         self.avatarImagePath = avatarImagePath
+        self.avatarPhotoBase64 = avatarPhotoBase64
         self.equippedFrameId = equippedFrameId
         self.equippedTitle = equippedTitle
+        self.weeklyPoints = weeklyPoints
+        self.weekId = weekId
+    }
+}
+
+// MARK: - Weekly Cycle, Oracle, Club Themes & Notifications
+
+struct WeeklyRankingEntry: Identifiable, Codable, Hashable {
+    var id: String { userId }
+    let userId: String
+    let name: String
+    let avatarColorHex: UInt64
+    let avatarPhotoBase64: String?
+    let equippedFrameId: String?
+    let points: Int
+    let exactHits: Int
+
+    init(
+        userId: String,
+        name: String,
+        avatarColorHex: UInt64,
+        avatarPhotoBase64: String? = nil,
+        equippedFrameId: String? = nil,
+        points: Int,
+        exactHits: Int = 0
+    ) {
+        self.userId = userId
+        self.name = name
+        self.avatarColorHex = avatarColorHex
+        self.avatarPhotoBase64 = avatarPhotoBase64
+        self.equippedFrameId = equippedFrameId
+        self.points = points
+        self.exactHits = exactHits
+    }
+}
+
+struct LastWeekResult: Codable, Hashable {
+    let weekId: String
+    let weekLabel: String
+    let entries: [WeeklyRankingEntry]
+}
+
+struct MatchOracle: Hashable {
+    let homeWinPct: Int
+    let drawPct: Int
+    let awayWinPct: Int
+    let favorite: String
+}
+
+/// Zero-network pre-match probability model derived from ESPN standings rank & goal difference.
+/// Always sums to 100%, with a balanced fallback (42 / 28 / 30) when standings are unavailable.
+func computeMatchOracle(match: Match, standings: [StandingRow]) -> MatchOracle {
+    let homeRow = standings.first {
+        $0.shortName.caseInsensitiveCompare(match.homeTeam.shortName) == .orderedSame ||
+        $0.teamName.localizedCaseInsensitiveContains(match.homeTeam.name) ||
+        match.homeTeam.name.localizedCaseInsensitiveContains($0.teamName)
+    }
+    let awayRow = standings.first {
+        $0.shortName.caseInsensitiveCompare(match.awayTeam.shortName) == .orderedSame ||
+        $0.teamName.localizedCaseInsensitiveContains(match.awayTeam.name) ||
+        match.awayTeam.name.localizedCaseInsensitiveContains($0.teamName)
+    }
+
+    guard let h = homeRow, let a = awayRow else {
+        return MatchOracle(
+            homeWinPct: 42,
+            drawPct: 28,
+            awayWinPct: 30,
+            favorite: match.homeTeam.shortName
+        )
+    }
+
+    let tableSize = max(Double(standings.count), 10.0)
+    let homeStrength = (tableSize - Double(h.position) + 1.0) * 1.4 + Double(h.goalDifference) * 0.35 + 2.2
+    let awayStrength = (tableSize - Double(a.position) + 1.0) * 1.4 + Double(a.goalDifference) * 0.35
+    let delta = homeStrength - awayStrength
+
+    let drawRaw = max(16.0, min(34.0, 29.0 - abs(delta) * 0.65))
+    let remaining = 100.0 - drawRaw
+    let homeShare = 1.0 / (1.0 + exp(-delta * 0.14))
+    let homePct = max(12, min(78, Int((remaining * homeShare).rounded())))
+    let drawPct = Int(drawRaw.rounded())
+    let awayPct = max(10, 100 - homePct - drawPct)
+    let adjustedHome = 100 - drawPct - awayPct
+
+    let fav: String
+    if adjustedHome >= awayPct + 4 {
+        fav = match.homeTeam.shortName
+    } else if awayPct >= adjustedHome + 4 {
+        fav = match.awayTeam.shortName
+    } else {
+        fav = "Equilibrado"
+    }
+
+    return MatchOracle(
+        homeWinPct: adjustedHome,
+        drawPct: drawPct,
+        awayWinPct: awayPct,
+        favorite: fav
+    )
+}
+
+enum ClubThemePreset: String, CaseIterable, Identifiable, Codable {
+    case obsidian = "obsidian"
+    case flamengo = "flamengo"
+    case palmeiras = "palmeiras"
+    case realMadrid = "real_madrid"
+    case champions = "champions"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .obsidian: return "Obsidian"
+        case .flamengo: return "Flamengo"
+        case .palmeiras: return "Palmeiras"
+        case .realMadrid: return "Real Madrid"
+        case .champions: return "Champions"
+        }
+    }
+
+    var accentHex: UInt32 {
+        switch self {
+        case .obsidian: return 0x00E676
+        case .flamengo: return 0xEF4444
+        case .palmeiras: return 0x22C55E
+        case .realMadrid: return 0xF59E0B
+        case .champions: return 0x38BDF8
+        }
+    }
+
+    var accentColor: Color {
+        Color(rgbHex: accentHex)
+    }
+
+    var badgeTag: String {
+        switch self {
+        case .obsidian: return "OBS"
+        case .flamengo: return "FLA"
+        case .palmeiras: return "PAL"
+        case .realMadrid: return "RMA"
+        case .champions: return "UCL"
+        }
+    }
+}
+
+struct NotificationSettings: Hashable {
+    var enabledLeagues: [League: Bool]
+
+    init(enabledLeagues: [League: Bool] = Dictionary(uniqueKeysWithValues: League.allCases.map { ($0, true) })) {
+        self.enabledLeagues = enabledLeagues
+    }
+
+    func isEnabled(_ league: League) -> Bool {
+        enabledLeagues[league] ?? true
     }
 }
 

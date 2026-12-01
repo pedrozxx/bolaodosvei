@@ -58,7 +58,8 @@ fun MatchesAndPredictionsScreen(
     onRefresh: () -> Unit,
     onSavePrediction: (String, Int, Int) -> Unit,
     upcomingMatches: List<Match> = emptyList(),
-    onToggleJoker: (String) -> Unit = {}
+    onToggleJoker: (String) -> Unit = {},
+    standings: Map<League, List<StandingRow>> = emptyMap()
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
@@ -294,6 +295,7 @@ fun MatchesAndPredictionsScreen(
                         match = match,
                         savedPrediction = userPredictions[match.id],
                         otherFriends = participants.filter { !it.isCurrentUser },
+                        leagueStandings = standings[match.league].orEmpty(),
                         onSavePrediction = { h, a -> onSavePrediction(match.id, h, a) },
                         onToggleJoker = { onToggleJoker(match.id) }
                     )
@@ -373,6 +375,7 @@ private fun MatchPredictionCard(
     match: Match,
     savedPrediction: Prediction?,
     otherFriends: List<FriendBolao>,
+    leagueStandings: List<StandingRow>,
     onSavePrediction: (Int, Int) -> Unit,
     onToggleJoker: () -> Unit
 ) {
@@ -380,6 +383,9 @@ private fun MatchPredictionCard(
     val haptic = LocalHapticFeedback.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val oracle = remember(match.id, leagueStandings) {
+        computeMatchOracle(match, leagueStandings)
+    }
 
     var draftHome by remember(match.id, savedPrediction) {
         mutableIntStateOf(savedPrediction?.homeScore ?: 1)
@@ -545,6 +551,14 @@ private fun MatchPredictionCard(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Refero + Inspora Pre-Match Oracle 3-Segment Probability Pill
+            MatchOraclePill(
+                match = match,
+                oracle = oracle
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -826,6 +840,7 @@ private fun MatchPredictionCard(
                                             name = friend.name,
                                             colorHex = friend.avatarColorHex,
                                             photoPath = friend.avatarImagePath,
+                                            photoBase64 = friend.avatarPhotoBase64,
                                             frameId = friend.equippedFrameId,
                                             size = 24.dp
                                         )
@@ -971,6 +986,101 @@ private fun KineticScoreStepper(
                     modifier = Modifier.size(16.dp)
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun MatchOraclePill(
+    match: Match,
+    oracle: MatchOracle
+) {
+    val activeTheme = LocalBolaoTheme.current
+    val favUpper = oracle.favorite.uppercase()
+    val isHomeFav = favUpper == "HOME" || favUpper == "CASA" ||
+        favUpper == match.homeTeam.shortName.uppercase() ||
+        favUpper == match.homeTeam.name.uppercase()
+    val isDrawFav = !isHomeFav && (favUpper == "DRAW" || favUpper == "EMPATE" || favUpper == "EMP")
+    val isAwayFav = !isHomeFav && !isDrawFav && (
+        favUpper == "AWAY" || favUpper == "FORA" ||
+            favUpper == match.awayTeam.shortName.uppercase() ||
+            favUpper == match.awayTeam.name.uppercase() ||
+            oracle.awayWinPct > oracle.homeWinPct
+    )
+
+    Surface(
+        shape = CircleShape,
+        color = if (activeTheme.isLightTheme) activeTheme.surfaceColor else Color(0xFF1B1D23),
+        border = BorderStroke(1.dp, activeTheme.borderColor),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OracleSegment(
+                label = "Casa ${oracle.homeWinPct}%",
+                highlighted = isHomeFav,
+                accentColor = EmeraldAccent,
+                modifier = Modifier.weight(1f)
+            )
+            OracleSegment(
+                label = "Emp ${oracle.drawPct}%",
+                highlighted = isDrawFav,
+                accentColor = GoldAccent,
+                modifier = Modifier.weight(0.92f)
+            )
+            OracleSegment(
+                label = "Fora ${oracle.awayWinPct}%",
+                highlighted = isAwayFav,
+                accentColor = Color(0xFF38BDF8),
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OracleSegment(
+    label: String,
+    highlighted: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val activeTheme = LocalBolaoTheme.current
+    Surface(
+        shape = CircleShape,
+        color = if (highlighted) accentColor.copy(alpha = 0.16f) else Color.Transparent,
+        border = if (highlighted) BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)) else null,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (highlighted) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Text(
+                text = label,
+                color = if (highlighted) accentColor else activeTheme.textSecondaryColor,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

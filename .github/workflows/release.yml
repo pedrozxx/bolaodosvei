@@ -1,0 +1,165 @@
+name: Release (Android APK + iOS IPA + AltStore)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.0)"
+        required: true
+        default: "v1.1.0"
+        type: string
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Assemble Android Debug APK
+        run: gradle assembleDebug
+
+      - name: Prepare BolaoDosVei.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk BolaoDosVei.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BolaoDosVei-Android-APK
+          path: BolaoDosVei.apk
+          if-no-files-found: error
+
+  build-ios:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios/BolaoDosVei
+        run: xcodegen generate
+
+      - name: Build unsigned iOS archive
+        working-directory: ios/BolaoDosVei
+        run: |
+          xcodebuild archive \
+            -project BolaoDosVei.xcodeproj \
+            -scheme BolaoDosVei \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/BolaoDosVei.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package BolaoDosVei.ipa
+        working-directory: ios/BolaoDosVei
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/BolaoDosVei.xcarchive/Products/Applications/BolaoDosVei.app build/ipa/Payload/
+          cd build/ipa
+          zip -r ../../BolaoDosVei.ipa Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BolaoDosVei-iOS-IPA
+          path: ios/BolaoDosVei/BolaoDosVei.ipa
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release & AltStore Source
+    needs: [build-android, build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: BolaoDosVei-Android-APK
+          path: release-assets
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: BolaoDosVei-iOS-IPA
+          path: release-assets
+
+      - name: Generate altstore-source.json
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.RELEASE_TAG;
+            const version = tag.replace(/^v/i, "");
+            const repo = process.env.GITHUB_REPOSITORY;
+            const ipaPath = "release-assets/BolaoDosVei.ipa";
+            const ipaSize = fs.statSync(ipaPath).size;
+            const isoDate = new Date().toISOString();
+            const source = {
+              name: "Bolão dos Véi",
+              identifier: "com.bolaodosvei.altstore",
+              subtitle: "Bolão de Futebol Ao Vivo (Android & iOS)",
+              description: "Palpites de futebol em tempo real com ligas ESPN, Coringa 2x, chat em grupo, loja de pontos e ranking semanal.",
+              iconURL: `https://raw.githubusercontent.com/${repo}/main/app/src/main/res/drawable/logo_bolao_dos_vei.png`,
+              website: `https://github.com/${repo}`,
+              apps: [
+                {
+                  name: "Bolão dos Véi",
+                  bundleIdentifier: "com.bolaodosvei.app",
+                  developerName: "Italo Silva",
+                  subtitle: "Bolão de futebol ao vivo com amigos",
+                  localizedDescription: "Acompanhe jogos ao vivo, faça palpites com Coringa 2x, dispute o pódio semanal e converse no chat da sala.",
+                  iconURL: `https://raw.githubusercontent.com/${repo}/main/app/src/main/res/drawable/logo_bolao_dos_vei.png`,
+                  tintColor: "#10B981",
+                  versions: [
+                    {
+                      version,
+                      date: isoDate,
+                      localizedDescription: `Release ${tag} do Bolão dos Véi.`,
+                      downloadURL: `https://github.com/${repo}/releases/download/${tag}/BolaoDosVei.ipa`,
+                      size: ipaSize,
+                      minOSVersion: "16.0"
+                    }
+                  ]
+                }
+              ]
+            };
+            fs.writeFileSync("release-assets/altstore-source.json", JSON.stringify(source, null, 2));
+          '
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: "Bolão dos Véi ${{ inputs.tag || github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            release-assets/BolaoDosVei.apk
+            release-assets/BolaoDosVei.ipa
+            release-assets/altstore-source.json

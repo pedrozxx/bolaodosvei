@@ -2,13 +2,93 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
+// MARK: - 60fps NSCache Image Loader (Club Crests & Base64 Avatars)
+
+private final class CrestImageCache {
+    static let shared = CrestImageCache()
+    private let cache = NSCache<NSString, UIImage>()
+
+    private init() {
+        cache.countLimit = 180
+        cache.totalCostLimit = 24 * 1024 * 1024
+    }
+
+    func image(forKey key: String) -> UIImage? {
+        cache.object(forKey: key as NSString)
+    }
+
+    func insert(_ image: UIImage, forKey key: String) {
+        cache.setObject(image, forKey: key as NSString)
+    }
+
+    func decodedBase64Image(_ base64: String) -> UIImage? {
+        let key = "b64_\(base64.prefix(32))_\(base64.count)"
+        if let cached = image(forKey: key) {
+            return cached
+        }
+        guard let data = Data(base64Encoded: base64),
+              let uiImage = UIImage(data: data) else {
+            return nil
+        }
+        insert(uiImage, forKey: key)
+        return uiImage
+    }
+}
+
+private struct CachedAsyncImage<Placeholder: View>: View {
+    let urlString: String
+    let size: CGFloat
+    @ViewBuilder let placeholder: () -> Placeholder
+
+    @State private var loadedImage: UIImage?
+
+    var body: some View {
+        Group {
+            if let uiImage = loadedImage ?? CrestImageCache.shared.image(forKey: urlString) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+            } else {
+                placeholder()
+                    .task(id: urlString) {
+                        await loadIfNeeded()
+                    }
+            }
+        }
+    }
+
+    private func loadIfNeeded() async {
+        guard !urlString.isEmpty else { return }
+        if let cached = CrestImageCache.shared.image(forKey: urlString) {
+            loadedImage = cached
+            return
+        }
+        guard let url = URL(string: urlString) else { return }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  let image = UIImage(data: data) else {
+                return
+            }
+            CrestImageCache.shared.insert(image, forKey: urlString)
+            await MainActor.run {
+                loadedImage = image
+            }
+        } catch {
+            // Keep monogram fallback on network error
+        }
+    }
+}
+
 // MARK: - Design Tokens (OriginKit / Templens / Skiper Matte Obsidian)
 
 private enum ObsidianTheme {
     static let background = Color(rgbHex: 0x09090B)
     static let surface = Color(rgbHex: 0x121216)
     static let surfaceElevated = Color(rgbHex: 0x18181D)
-    static let border = Color.white.opacity(0.08)
+    static let border = Color(rgbHex: 0x222226)
     static let emerald = Color(rgbHex: 0x00E676)
     static let gold = Color(rgbHex: 0xFFD600)
     static let crimson = Color(rgbHex: 0xEF4444)
@@ -42,18 +122,34 @@ struct ContentView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var selectedTab: AppTab = .bolao
 
+    private var accent: Color { viewModel.selectedTheme.accentColor }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             ObsidianTheme.background.ignoresSafeArea()
+
+            // Subtle club-theme top ambient aura
+            RadialGradient(
+                colors: [accent.opacity(0.14), Color.clear],
+                center: .top,
+                startRadius: 10,
+                endRadius: 340
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
 
             if viewModel.currentUser == nil {
                 AuthGateView()
             } else {
                 VStack(spacing: 0) {
-                    DynamicIslandTicker(matches: viewModel.matches)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
+                    DynamicIslandTicker(
+                        matches: viewModel.matches,
+                        accent: accent,
+                        themeTag: viewModel.selectedTheme.badgeTag
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
 
                     Group {
                         switch selectedTab {
@@ -72,9 +168,9 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                FloatingPillDock(selectedTab: $selectedTab)
+                FloatingPillDock(selectedTab: $selectedTab, accent: accent)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 10)
             }
 
             if let banner = viewModel.bannerMessage {
@@ -84,7 +180,7 @@ struct ContentView: View {
                         .foregroundColor(.black)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(ObsidianTheme.emerald, in: Capsule())
+                        .background(accent, in: Capsule())
                         .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                         .padding(.top, 12)
                     Spacer()
@@ -96,51 +192,70 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Dynamic Island Live Ticker
+// MARK: - Dynamic Island Live Ticker (Conditional Pulse ONLY when liveCount > 0)
 
 private struct DynamicIslandTicker: View {
     let matches: [Match]
+    let accent: Color
+    let themeTag: String
 
-    var liveMatches: [Match] {
+    @State private var isPulsing = false
+
+    private var liveMatches: [Match] {
         matches.filter { $0.isLiveNow }
     }
 
     var body: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(liveMatches.isEmpty ? ObsidianTheme.textSecondary : ObsidianTheme.emerald)
+                .fill(liveMatches.isEmpty ? ObsidianTheme.textSecondary.opacity(0.45) : ObsidianTheme.crimson)
                 .frame(width: 8, height: 8)
+                .opacity(liveMatches.isEmpty ? 0.45 : (isPulsing ? 0.35 : 1.0))
 
             if let first = liveMatches.first {
                 Text("AO VIVO (\(liveMatches.count))")
-                    .font(.caption2.weight(.bold))
-                    .foregroundColor(ObsidianTheme.emerald)
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundColor(ObsidianTheme.crimson)
                 Text("\(first.homeTeam.shortName) \(first.homeScore)-\(first.awayScore) \(first.awayTeam.shortName) • \(first.minute)'")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundColor(ObsidianTheme.textPrimary)
                     .lineLimit(1)
             } else {
                 Text("BOLÃO DOS VÉI")
                     .font(.caption2.weight(.bold))
-                    .foregroundColor(ObsidianTheme.emerald)
+                    .foregroundColor(accent)
                 Text("\(matches.count) jogos hoje")
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                     .foregroundColor(ObsidianTheme.textSecondary)
             }
 
             Spacer()
 
-            Text("iOS")
+            Text(themeTag)
                 .font(.caption2.weight(.bold))
                 .foregroundColor(.black)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(ObsidianTheme.emerald, in: Capsule())
+                .background(accent, in: Capsule())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(ObsidianTheme.surfaceElevated, in: Capsule())
         .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: 1))
+        .onAppear { updatePulseState() }
+        .onChange(of: liveMatches.count) { _ in updatePulseState() }
+    }
+
+    private func updatePulseState() {
+        if liveMatches.isEmpty {
+            withAnimation(.none) {
+                isPulsing = false
+            }
+        } else {
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        }
     }
 }
 
@@ -148,6 +263,7 @@ private struct DynamicIslandTicker: View {
 
 private struct FloatingPillDock: View {
     @Binding var selectedTab: AppTab
+    let accent: Color
 
     var body: some View {
         HStack(spacing: 4) {
@@ -169,7 +285,7 @@ private struct FloatingPillDock: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(
-                        isSelected ? ObsidianTheme.emerald : Color.clear,
+                        isSelected ? accent : Color.clear,
                         in: Capsule()
                     )
                 }
@@ -205,7 +321,7 @@ private struct AuthGateView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "trophy.fill")
                         .font(.system(size: 44))
-                        .foregroundColor(ObsidianTheme.emerald)
+                        .foregroundColor(viewModel.selectedTheme.accentColor)
                     Text("Bolão dos Véi")
                         .font(.title.bold())
                         .foregroundColor(ObsidianTheme.textPrimary)
@@ -305,12 +421,12 @@ private struct AuthGateView: View {
                             .foregroundColor(.black)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 14))
+                            .background(Color.white, in: Capsule())
                     }
                 }
                 .padding(18)
-                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
             }
             .padding(.horizontal, 20)
         }
@@ -346,10 +462,9 @@ private struct BolaoMatchesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                // Header + pending badge
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Palpites da Rodada")
+                        Text("Palpites • \(viewModel.currentWeekLabel)")
                             .font(.title3.bold())
                             .foregroundColor(ObsidianTheme.textPrimary)
                         Text("10 pts cravada • 7 pts saldo • 5 pts vencedor")
@@ -359,7 +474,7 @@ private struct BolaoMatchesView: View {
                     Spacer()
                     if pendingCount > 0 {
                         Text("Faltam \(pendingCount)")
-                            .font(.caption2.weight(.bold))
+                            .font(.caption2.weight(.bold).monospacedDigit())
                             .foregroundColor(.black)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -367,7 +482,6 @@ private struct BolaoMatchesView: View {
                     }
                 }
 
-                // Day Filter Segmented Row
                 Picker("Dia", selection: $viewModel.selectedDayFilter) {
                     ForEach(MatchDayFilter.allCases) { filter in
                         Text(filter.label).tag(filter)
@@ -375,12 +489,11 @@ private struct BolaoMatchesView: View {
                 }
                 .pickerStyle(.segmented)
 
-                // 7 Leagues Filter Chips
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         LeagueChip(
                             title: "Todas",
-                            accent: ObsidianTheme.emerald,
+                            accent: viewModel.selectedTheme.accentColor,
                             isSelected: viewModel.selectedLeague == nil
                         ) {
                             viewModel.selectedLeague = nil
@@ -408,12 +521,14 @@ private struct BolaoMatchesView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
-                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(ObsidianTheme.border, lineWidth: 1))
+                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                 } else {
                     ForEach(filteredMatches) { match in
                         MatchBentoCard(
                             match: match,
+                            oracle: viewModel.oracle(for: match),
+                            accent: viewModel.selectedTheme.accentColor,
                             savedPrediction: viewModel.predictions[match.id],
                             onSave: { h, a in
                                 viewModel.savePrediction(matchId: match.id, homeScore: h, awayScore: a)
@@ -430,7 +545,7 @@ private struct BolaoMatchesView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 96)
+            .padding(.bottom, 106)
         }
         .refreshable {
             await viewModel.refreshLiveData()
@@ -444,6 +559,8 @@ private struct BolaoMatchesView: View {
 
 private struct MatchBentoCard: View {
     let match: Match
+    let oracle: MatchOracle
+    let accent: Color
     let savedPrediction: Prediction?
     let onSave: (Int, Int) -> Void
     let onToggleJoker: () -> Void
@@ -463,7 +580,6 @@ private struct MatchBentoCard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            // Top bar: League + Status / Time
             HStack {
                 Text(match.league.badgeTag)
                     .font(.caption2.weight(.bold))
@@ -473,15 +589,15 @@ private struct MatchBentoCard: View {
                     .background(match.league.accentColor, in: Capsule())
 
                 Text("\(match.dateLabel) • \(match.kickoffTime)")
-                    .font(.caption2)
+                    .font(.caption2.monospacedDigit())
                     .foregroundColor(ObsidianTheme.textSecondary)
 
                 Spacer()
 
                 if match.isLiveNow {
                     Text(match.status == .halftime ? "INTERVALO" : "AO VIVO \(match.minute)'")
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(ObsidianTheme.emerald)
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundColor(ObsidianTheme.crimson)
                 } else if match.status == .finished {
                     Text("ENCERRADO")
                         .font(.caption2.weight(.bold))
@@ -489,11 +605,10 @@ private struct MatchBentoCard: View {
                 } else {
                     Text("ABERTO")
                         .font(.caption2.weight(.bold))
-                        .foregroundColor(ObsidianTheme.emerald)
+                        .foregroundColor(accent)
                 }
             }
 
-            // Teams & Live Score
             HStack(spacing: 10) {
                 TeamColumn(team: match.homeTeam)
                 VStack(spacing: 4) {
@@ -508,7 +623,7 @@ private struct MatchBentoCard: View {
                     }
                     if earnedPoints > 0 {
                         Text("+\(earnedPoints) pts")
-                            .font(.caption2.weight(.bold))
+                            .font(.caption2.weight(.bold).monospacedDigit())
                             .foregroundColor(ObsidianTheme.gold)
                     }
                 }
@@ -516,7 +631,15 @@ private struct MatchBentoCard: View {
                 TeamColumn(team: match.awayTeam)
             }
 
-            // Nested Prediction Controls
+            // 3-Segment Match Oracle Probability Pill
+            MatchOraclePill(
+                oracle: oracle,
+                homeTag: match.homeTeam.shortName,
+                awayTag: match.awayTeam.shortName,
+                accent: accent
+            )
+
+            // Double-Nested Prediction Stage
             VStack(spacing: 10) {
                 HStack(spacing: 16) {
                     ScoreStepper(value: $draftHome, disabled: isLocked)
@@ -562,7 +685,7 @@ private struct MatchBentoCard: View {
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
                                 .background(
-                                    isSavedUnchanged ? ObsidianTheme.surface : ObsidianTheme.emerald,
+                                    isSavedUnchanged ? ObsidianTheme.surface : Color.white,
                                     in: Capsule()
                                 )
                         }
@@ -587,8 +710,8 @@ private struct MatchBentoCard: View {
             .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
         }
         .padding(14)
-        .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+        .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
         .onAppear {
             if let saved = savedPrediction {
                 draftHome = saved.homeScore
@@ -601,6 +724,49 @@ private struct MatchBentoCard: View {
                 draftAway = saved.awayScore
             }
         }
+    }
+}
+
+private struct MatchOraclePill: View {
+    let oracle: MatchOracle
+    let homeTag: String
+    let awayTag: String
+    let accent: Color
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Text("ORÁCULO")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(accent)
+                Spacer()
+                Text("\(homeTag) \(oracle.homeWinPct)%  •  E \(oracle.drawPct)%  •  \(awayTag) \(oracle.awayWinPct)%")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundColor(ObsidianTheme.textSecondary)
+            }
+
+            GeometryReader { geo in
+                let totalW = max(geo.size.width - 4, 1)
+                let hW = totalW * CGFloat(oracle.homeWinPct) / 100.0
+                let dW = totalW * CGFloat(oracle.drawPct) / 100.0
+                let aW = max(0, totalW - hW - dW)
+                HStack(spacing: 2) {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(accent)
+                        .frame(width: hW, height: 4)
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(ObsidianTheme.textSecondary.opacity(0.45))
+                        .frame(width: dW, height: 4)
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color(rgbHex: 0x38BDF8))
+                        .frame(width: aW, height: 4)
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -676,6 +842,7 @@ private struct CompareFriendsSheet: View {
                             name: friend.name,
                             colorHex: friend.avatarColorHex,
                             photoPath: friend.avatarImagePath,
+                            photoBase64: friend.avatarPhotoBase64,
                             frameId: friend.equippedFrameId,
                             size: 36
                         )
@@ -775,7 +942,7 @@ private struct StandingsView: View {
                         HStack(spacing: 6) {
                             Text("\(row.position)")
                                 .font(.caption.bold().monospacedDigit())
-                                .foregroundColor(row.position <= 4 ? ObsidianTheme.emerald : ObsidianTheme.textSecondary)
+                                .foregroundColor(row.position <= 4 ? viewModel.selectedTheme.accentColor : ObsidianTheme.textSecondary)
                                 .frame(width: 26, alignment: .leading)
 
                             TeamCrestView(logoUrl: row.logoUrl, shortName: row.shortName, colorHex: row.colorHex, size: 22)
@@ -809,12 +976,12 @@ private struct StandingsView: View {
                         Divider().background(ObsidianTheme.border)
                     }
                 }
-                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(ObsidianTheme.border, lineWidth: 1))
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 96)
+            .padding(.bottom, 106)
         }
         .refreshable {
             await viewModel.refreshLiveData()
@@ -876,7 +1043,6 @@ private struct ChatRoomView: View {
                 }
             }
 
-            // Quick Reactions Bar
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(quickReactions, id: \.self) { reaction in
@@ -897,7 +1063,6 @@ private struct ChatRoomView: View {
                 .padding(.horizontal, 16)
             }
 
-            // Composer
             HStack(spacing: 10) {
                 TextField("Mande uma mensagem...", text: $draftMessage)
                     .textFieldStyle(ObsidianTextFieldStyle())
@@ -911,12 +1076,12 @@ private struct ChatRoomView: View {
                         .font(.headline)
                         .foregroundColor(.black)
                         .padding(12)
-                        .background(ObsidianTheme.emerald, in: Circle())
+                        .background(viewModel.selectedTheme.accentColor, in: Circle())
                 }
                 .disabled(draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 86)
+            .padding(.bottom, 94)
         }
         .onAppear { viewModel.setChatScreenVisible(true) }
         .onDisappear { viewModel.setChatScreenVisible(false) }
@@ -982,13 +1147,13 @@ private struct ShopAndChallengesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 16) {
-                // Live Profile Preview
                 if let user = viewModel.currentUser {
                     HStack(spacing: 14) {
                         UserAvatarView(
                             name: user.name,
                             colorHex: user.avatarColorHex,
                             photoPath: user.avatarImagePath,
+                            photoBase64: nil,
                             frameId: viewModel.shopState.equippedFrameId,
                             size: 54
                         )
@@ -1007,17 +1172,16 @@ private struct ShopAndChallengesView: View {
                                 }
                             }
                             Text("Saldo: \(viewModel.shopState.availablePoints) pts")
-                                .font(.subheadline.bold())
-                                .foregroundColor(ObsidianTheme.emerald)
+                                .font(.subheadline.bold().monospacedDigit())
+                                .foregroundColor(viewModel.selectedTheme.accentColor)
                         }
                         Spacer()
                     }
                     .padding(16)
-                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                 }
 
-                // Daily Challenges
                 if !viewModel.dailyChallenges.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Desafios Diários")
@@ -1031,9 +1195,9 @@ private struct ShopAndChallengesView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundColor(ObsidianTheme.textPrimary)
                                     ProgressView(value: Double(challenge.progress), total: Double(challenge.target))
-                                        .tint(ObsidianTheme.emerald)
+                                        .tint(viewModel.selectedTheme.accentColor)
                                     Text("\(challenge.progress)/\(challenge.target) • +\(challenge.rewardPoints) pts")
-                                        .font(.caption2)
+                                        .font(.caption2.monospacedDigit())
                                         .foregroundColor(ObsidianTheme.textSecondary)
                                 }
 
@@ -1047,7 +1211,7 @@ private struct ShopAndChallengesView: View {
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
                                         .background(
-                                            challenge.isCompleted && !challenge.claimed ? ObsidianTheme.emerald : ObsidianTheme.surface,
+                                            challenge.isCompleted && !challenge.claimed ? Color.white : ObsidianTheme.surface,
                                             in: Capsule()
                                         )
                                 }
@@ -1058,11 +1222,10 @@ private struct ShopAndChallengesView: View {
                         }
                     }
                     .padding(16)
-                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                 }
 
-                // Catalog Items
                 ForEach(ShopCategory.allCases, id: \.self) { category in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(category.label)
@@ -1108,7 +1271,7 @@ private struct ShopAndChallengesView: View {
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
                                         .background(
-                                            equipped ? ObsidianTheme.surfaceElevated : ObsidianTheme.emerald,
+                                            equipped ? ObsidianTheme.surfaceElevated : Color.white,
                                             in: Capsule()
                                         )
                                 }
@@ -1123,17 +1286,24 @@ private struct ShopAndChallengesView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 96)
+            .padding(.bottom, 106)
         }
     }
 }
 
-// MARK: - Group, Room Sync & Profile View
+// MARK: - Group, Weekly Podium, Room Sync, Club Themes & Notifications View
 
 private struct GroupAndProfileView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var roomInput = ""
+    @State private var pinInput = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
+
+    private var sortedFriends: [FriendBolao] {
+        viewModel.friends.sorted {
+            viewModel.rankingPoints(for: $0) > viewModel.rankingPoints(for: $1)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -1145,6 +1315,7 @@ private struct GroupAndProfileView: View {
                             name: user.name,
                             colorHex: user.avatarColorHex,
                             photoPath: user.avatarImagePath,
+                            photoBase64: nil,
                             frameId: viewModel.shopState.equippedFrameId,
                             size: 56
                         )
@@ -1159,7 +1330,7 @@ private struct GroupAndProfileView: View {
                             PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                                 Label("Trocar Foto", systemImage: "photo.on.rectangle")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundColor(ObsidianTheme.emerald)
+                                    .foregroundColor(viewModel.selectedTheme.accentColor)
                             }
                         }
                         Spacer()
@@ -1173,8 +1344,8 @@ private struct GroupAndProfileView: View {
                         }
                     }
                     .padding(16)
-                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                     .onChange(of: selectedPhotoItem) { newItem in
                         guard let newItem else { return }
                         Task {
@@ -1186,18 +1357,61 @@ private struct GroupAndProfileView: View {
 
                     // 4-Stat Telemetry Bento Row
                     HStack(spacing: 8) {
-                        StatTile(title: "Cravadas", value: "\(viewModel.userStats.exactHits)")
-                        StatTile(title: "Acerto", value: "\(viewModel.userStats.accuracyPercent)%")
-                        StatTile(title: "Seq 🔥", value: "\(viewModel.userStats.currentStreak)")
-                        StatTile(title: "Pontos", value: "\(viewModel.totalPoints(for: viewModel.predictions))")
+                        StatTile(title: "Cravadas", value: "\(viewModel.userStats.exactHits)", accent: viewModel.selectedTheme.accentColor)
+                        StatTile(title: "Acerto", value: "\(viewModel.userStats.accuracyPercent)%", accent: viewModel.selectedTheme.accentColor)
+                        StatTile(title: "Seq 🔥", value: "\(viewModel.userStats.currentStreak)", accent: viewModel.selectedTheme.accentColor)
+                        StatTile(title: "Semana", value: "\(viewModel.weeklyPoints)", accent: ObsidianTheme.gold)
                     }
                 }
 
-                // Room Sync Card
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Sala dos Amigos")
+                // Club Theme Selector (Persisted in UserDefaults)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Tema do Clube")
                         .font(.headline)
                         .foregroundColor(ObsidianTheme.textPrimary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(ClubThemePreset.allCases) { preset in
+                                let selected = viewModel.selectedTheme == preset
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    viewModel.selectTheme(preset)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(preset.accentColor)
+                                            .frame(width: 10, height: 10)
+                                        Text(preset.displayName)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundColor(selected ? .black : ObsidianTheme.textPrimary)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(selected ? preset.accentColor : ObsidianTheme.surfaceElevated, in: Capsule())
+                                    .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: selected ? 0 : 1))
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
+
+                // Room Sync + Optional PIN Card
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Sala dos Amigos")
+                            .font(.headline)
+                            .foregroundColor(ObsidianTheme.textPrimary)
+                        Spacer()
+                        Text(viewModel.currentWeekLabel)
+                            .font(.caption2.bold())
+                            .foregroundColor(ObsidianTheme.gold)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(ObsidianTheme.surfaceElevated, in: Capsule())
+                    }
 
                     HStack(spacing: 8) {
                         TextField("Código da sala (ex: VEI-ABCD)", text: $roomInput)
@@ -1217,19 +1431,24 @@ private struct GroupAndProfileView: View {
                         }
                     }
 
+                    TextField("PIN da sala (opcional • X-Room-Pin)", text: $pinInput)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(ObsidianTextFieldStyle())
+
                     HStack(spacing: 8) {
                         Button {
-                            viewModel.joinOrCreateRoom(roomInput)
+                            viewModel.joinOrCreateRoom(roomInput, pin: pinInput)
                         } label: {
                             Text("Entrar na Sala")
                                 .font(.caption.bold())
                                 .foregroundColor(.black)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 12))
+                                .background(Color.white, in: Capsule())
                         }
 
                         Button {
+                            viewModel.updateRoomPin(pinInput)
                             viewModel.createNewRoom()
                             roomInput = viewModel.roomCode
                         } label: {
@@ -1238,7 +1457,7 @@ private struct GroupAndProfileView: View {
                                 .foregroundColor(ObsidianTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+                                .background(ObsidianTheme.surfaceElevated, in: Capsule())
                         }
                     }
 
@@ -1246,9 +1465,10 @@ private struct GroupAndProfileView: View {
                         HStack {
                             Text("Sala ativa: \(viewModel.roomCode)")
                                 .font(.caption.bold())
-                                .foregroundColor(ObsidianTheme.emerald)
+                                .foregroundColor(viewModel.selectedTheme.accentColor)
                             Spacer()
                             Button("Sincronizar") {
+                                viewModel.updateRoomPin(pinInput)
                                 Task { await viewModel.syncRoom() }
                             }
                             .font(.caption.bold())
@@ -1267,7 +1487,7 @@ private struct GroupAndProfileView: View {
                                     .foregroundColor(.black)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 9)
-                                    .background(ObsidianTheme.emerald, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(viewModel.selectedTheme.accentColor, in: Capsule())
                             }
                         }
                     }
@@ -1279,23 +1499,79 @@ private struct GroupAndProfileView: View {
                     }
                 }
                 .padding(16)
-                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                 .onAppear {
                     if roomInput.isEmpty { roomInput = viewModel.roomCode }
+                    if pinInput.isEmpty { pinInput = viewModel.roomPin }
                 }
 
-                // Leaderboard
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Classificação da Sala")
-                        .font(.headline)
-                        .foregroundColor(ObsidianTheme.textPrimary)
+                // Last Week Result Card (Archived on Monday ISO-Week Rollover)
+                if let lastWeek = viewModel.lastWeekResult, !lastWeek.entries.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Resultado da Semana Passada")
+                                .font(.headline)
+                                .foregroundColor(ObsidianTheme.textPrimary)
+                            Spacer()
+                            Text(lastWeek.weekLabel)
+                                .font(.caption2.bold())
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(ObsidianTheme.gold, in: Capsule())
+                        }
 
-                    let sorted = viewModel.friends.sorted {
-                        viewModel.totalPoints(for: $0.predictions) > viewModel.totalPoints(for: $1.predictions)
+                        ForEach(Array(lastWeek.entries.prefix(3).enumerated()), id: \.element.id) { idx, entry in
+                            HStack(spacing: 10) {
+                                Text(idx == 0 ? "🥇" : (idx == 1 ? "🥈" : "🥉"))
+                                    .font(.headline)
+                                UserAvatarView(
+                                    name: entry.name,
+                                    colorHex: entry.avatarColorHex,
+                                    photoPath: nil,
+                                    photoBase64: entry.avatarPhotoBase64,
+                                    frameId: entry.equippedFrameId,
+                                    size: 34
+                                )
+                                Text(entry.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(ObsidianTheme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(entry.points) pts")
+                                    .font(.subheadline.bold().monospacedDigit())
+                                    .foregroundColor(ObsidianTheme.gold)
+                            }
+                            .padding(10)
+                            .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                    .padding(16)
+                    .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.gold.opacity(0.35), lineWidth: 1))
+                }
+
+                // Top-3 Podium Bento Stage + Full Weekly Ranking Table (with Circular Profile Photos)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Pódio & Ranking Semanal")
+                            .font(.headline)
+                            .foregroundColor(ObsidianTheme.textPrimary)
+                        Spacer()
+                        Text("Zera segunda")
+                            .font(.caption2)
+                            .foregroundColor(ObsidianTheme.textSecondary)
                     }
 
-                    ForEach(Array(sorted.enumerated()), id: \.element.id) { index, friend in
+                    if sortedFriends.count >= 2 {
+                        TopThreePodiumStage(
+                            friends: Array(sortedFriends.prefix(3)),
+                            pointsProvider: { viewModel.rankingPoints(for: $0) }
+                        )
+                    }
+
+                    ForEach(Array(sortedFriends.enumerated()), id: \.element.id) { index, friend in
                         HStack(spacing: 12) {
                             Text("#\(index + 1)")
                                 .font(.caption.bold().monospacedDigit())
@@ -1306,6 +1582,7 @@ private struct GroupAndProfileView: View {
                                 name: friend.name,
                                 colorHex: friend.avatarColorHex,
                                 photoPath: friend.avatarImagePath,
+                                photoBase64: friend.avatarPhotoBase64,
                                 frameId: friend.equippedFrameId,
                                 size: 38
                             )
@@ -1315,6 +1592,7 @@ private struct GroupAndProfileView: View {
                                     Text(friend.name)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundColor(ObsidianTheme.textPrimary)
+                                        .lineLimit(1)
                                     if let title = friend.equippedTitle {
                                         Text(title)
                                             .font(.caption2.bold())
@@ -1331,21 +1609,51 @@ private struct GroupAndProfileView: View {
 
                             Spacer()
 
-                            Text("\(viewModel.totalPoints(for: friend.predictions)) pts")
+                            Text("\(viewModel.rankingPoints(for: friend)) pts")
                                 .font(.subheadline.bold().monospacedDigit())
-                                .foregroundColor(ObsidianTheme.emerald)
+                                .foregroundColor(viewModel.selectedTheme.accentColor)
                         }
                         .padding(12)
                         .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
                     }
                 }
                 .padding(16)
-                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.border, lineWidth: 1))
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
+
+                // Local Pre-Match Notifications (UNUserNotificationCenter)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Alertas Pré-Jogo (15 min)")
+                        .font(.headline)
+                        .foregroundColor(ObsidianTheme.textPrimary)
+                    Text("Receba lembrete local antes dos jogos travarem os palpites.")
+                        .font(.caption2)
+                        .foregroundColor(ObsidianTheme.textSecondary)
+
+                    ForEach(League.allCases) { league in
+                        Toggle(isOn: Binding(
+                            get: { viewModel.notificationSettings.isEnabled(league) },
+                            set: { viewModel.toggleLeagueNotification(league, enabled: $0) }
+                        )) {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(league.accentColor)
+                                    .frame(width: 8, height: 8)
+                                Text(league.displayName)
+                                    .font(.subheadline)
+                                    .foregroundColor(ObsidianTheme.textPrimary)
+                            }
+                        }
+                        .tint(viewModel.selectedTheme.accentColor)
+                    }
+                }
+                .padding(16)
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 96)
+            .padding(.bottom, 106)
         }
     }
 
@@ -1355,6 +1663,69 @@ private struct GroupAndProfileView: View {
             return nil
         }
         return URL(string: "https://wa.me/?text=\(encoded)")
+    }
+}
+
+private struct TopThreePodiumStage: View {
+    let friends: [FriendBolao]
+    let pointsProvider: (FriendBolao) -> Int
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            if friends.count > 1 {
+                podiumSlot(friend: friends[1], medal: "🥈", rankLabel: "2º", height: 76, avatarSize: 44, ringColor: Color(rgbHex: 0xCBD5E1))
+            }
+            if let first = friends.first {
+                podiumSlot(friend: first, medal: "🥇", rankLabel: "1º", height: 96, avatarSize: 54, ringColor: ObsidianTheme.gold)
+            }
+            if friends.count > 2 {
+                podiumSlot(friend: friends[2], medal: "🥉", rankLabel: "3º", height: 64, avatarSize: 42, ringColor: Color(rgbHex: 0xD97706))
+            }
+        }
+        .padding(12)
+        .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func podiumSlot(
+        friend: FriendBolao,
+        medal: String,
+        rankLabel: String,
+        height: CGFloat,
+        avatarSize: CGFloat,
+        ringColor: Color
+    ) -> some View {
+        VStack(spacing: 6) {
+            Text(medal)
+                .font(.title3)
+            UserAvatarView(
+                name: friend.name,
+                colorHex: friend.avatarColorHex,
+                photoPath: friend.avatarImagePath,
+                photoBase64: friend.avatarPhotoBase64,
+                frameId: friend.equippedFrameId,
+                size: avatarSize
+            )
+            .overlay(Circle().stroke(ringColor, lineWidth: 2))
+
+            Text(friend.name.replacingOccurrences(of: " (Você)", with: ""))
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(ObsidianTheme.textPrimary)
+                .lineLimit(1)
+
+            VStack(spacing: 2) {
+                Text(rankLabel)
+                    .font(.caption2.bold())
+                    .foregroundColor(ringColor)
+                Text("\(pointsProvider(friend)) pts")
+                    .font(.caption.bold().monospacedDigit())
+                    .foregroundColor(ObsidianTheme.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height * 0.52)
+            .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(ringColor.opacity(0.35), lineWidth: 1))
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1382,12 +1753,13 @@ private struct LeagueChip: View {
 private struct StatTile: View {
     let title: String
     let value: String
+    let accent: Color
 
     var body: some View {
         VStack(spacing: 4) {
             Text(value)
                 .font(.headline.bold().monospacedDigit())
-                .foregroundColor(ObsidianTheme.emerald)
+                .foregroundColor(accent)
             Text(title)
                 .font(.caption2)
                 .foregroundColor(ObsidianTheme.textSecondary)
@@ -1406,17 +1778,9 @@ private struct TeamCrestView: View {
     let size: CGFloat
 
     var body: some View {
-        if let url = URL(string: logoUrl), !logoUrl.isEmpty {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: size, height: size)
-                default:
-                    fallbackBadge
-                }
+        if !logoUrl.isEmpty {
+            CachedAsyncImage(urlString: logoUrl, size: size) {
+                fallbackBadge
             }
         } else {
             fallbackBadge
@@ -1439,6 +1803,7 @@ private struct UserAvatarView: View {
     let name: String
     let colorHex: UInt64
     let photoPath: String?
+    let photoBase64: String?
     let frameId: String?
     let size: CGFloat
 
@@ -1446,10 +1811,19 @@ private struct UserAvatarView: View {
         ShopCatalog.findById(frameId).map { Color(argbHex: $0.accentHex) }
     }
 
+    private var resolvedImage: UIImage? {
+        if let path = photoPath, !path.isEmpty, let localImg = UIImage(contentsOfFile: path) {
+            return localImg
+        }
+        if let base64 = photoBase64, !base64.isEmpty {
+            return CrestImageCache.shared.decodedBase64Image(base64)
+        }
+        return nil
+    }
+
     var body: some View {
         Group {
-            if let path = photoPath,
-               let uiImage = UIImage(contentsOfFile: path) {
+            if let uiImage = resolvedImage {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()

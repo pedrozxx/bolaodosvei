@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import com.bolaodosvei.app.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -12,12 +13,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -101,7 +104,7 @@ class AppRepository(context: Context) {
             id = "u_$stableId",
             name = cleanName,
             email = cleanEmail,
-            password = hashPassword(password),
+            password = hashPasswordSalted(password),
             avatarColorHex = avatarColorHex,
             favoriteLeague = favoriteLeague
         )
@@ -110,23 +113,42 @@ class AppRepository(context: Context) {
         return Result.success(user)
     }
 
-    private fun hashPassword(raw: String): String {
+    private fun sha256Hex(raw: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        val hex = digest.joinToString("") { "%02x".format(it) }
-        return "sha256:$hex"
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun generateSalt(): String {
+        val bytes = ByteArray(12)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hashPassword(raw: String): String = "sha256:${sha256Hex(raw)}"
+
+    private fun hashPasswordSalted(raw: String, salt: String = generateSalt()): String =
+        "sha256s:$salt:${sha256Hex("$salt:$raw")}"
+
+    private fun matchesPassword(stored: String, candidate: String): Boolean {
+        return when {
+            stored.startsWith("sha256s:") -> {
+                val parts = stored.split(":")
+                parts.size == 3 && hashPasswordSalted(candidate, parts[1]) == stored
+            }
+            stored.startsWith("sha256:") -> stored == hashPassword(candidate)
+            else -> stored == candidate
+        }
     }
 
     fun loginUser(email: String, password: String): Result<UserAccount> {
         val cleanEmail = email.trim().lowercase()
         val allUsers = getAllUsers()
         val user = allUsers.firstOrNull { u ->
-            u.email.equals(cleanEmail, ignoreCase = true) &&
-                if (u.password.startsWith("sha256:")) u.password == hashPassword(password)
-                else u.password == password
+            u.email.equals(cleanEmail, ignoreCase = true) && matchesPassword(u.password, password)
         }
         return if (user != null) {
-            val migrated = if (!user.password.startsWith("sha256:")) {
-                val updated = user.copy(password = hashPassword(password))
+            val migrated = if (!user.password.startsWith("sha256s:")) {
+                val updated = user.copy(password = hashPasswordSalted(password))
                 saveUsers(allUsers.map { if (it.id == user.id) updated else it })
                 updated
             } else {
@@ -271,6 +293,218 @@ class AppRepository(context: Context) {
         return "VEI-$suffix"
     }
 
+    fun loadRoomPin(): String {
+        return prefs.getString("active_room_pin", "") ?: ""
+    }
+
+    fun saveRoomPin(pin: String): String {
+        val clean = pin.trim().take(32)
+        prefs.edit().putString("active_room_pin", clean).apply()
+        return clean
+    }
+
+    private fun roomPinHeaders(): Map<String, String> {
+        val pin = loadRoomPin()
+        return if (pin.isNotBlank()) mapOf("X-Room-Pin" to pin) else emptyMap()
+    }
+
+    fun encodeAvatarThumbnailBase64(photoPath: String?): String? {
+        if (photoPath.isNullOrBlank()) return null
+        return try {
+            val file = File(photoPath)
+            if (!file.exists()) return null
+            val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+            val targetSize = 72
+            val minSide = minOf(decoded.width, decoded.height).coerceAtLeast(1)
+            val cropX = (decoded.width - minSide) / 2
+            val cropY = (decoded.height - minSide) / 2
+            val squared = Bitmap.createBitmap(decoded, cropX, cropY, minSide, minSide)
+            val scaled = Bitmap.createScaledBitmap(squared, targetSize, targetSize, true)
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 65, baos)
+            if (scaled !== squared) scaled.recycle()
+            if (squared !== decoded) squared.recycle()
+            decoded.recycle()
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // --- Weekly Bolão Cycle (7 days, resets Monday to 0 + archives Last Week) ---
+
+    private fun isoCalendar(): Calendar = Calendar.getInstance(TimeZone.getDefault()).apply {
+        firstDayOfWeek = Calendar.MONDAY
+        minimalDaysInFirstWeek = 4
+    }
+
+    fun currentIsoWeekId(): String {
+        val cal = isoCalendar()
+        val weekYear = cal.weekYear
+        val weekOfYear = cal.get(Calendar.WEEK_OF_YEAR)
+        return String.format(Locale.US, "%04d-W%02d", weekYear, weekOfYear)
+    }
+
+    fun currentWeekLabel(): String {
+        val cal = isoCalendar()
+        return "Semana ${cal.get(Calendar.WEEK_OF_YEAR)}"
+    }
+
+    private fun weekLabelFromId(weekId: String): String {
+        val num = weekId.substringAfter("-W", "").toIntOrNull()
+        return if (num != null) "Semana $num" else weekId
+    }
+
+    private fun readWeeklyMatchPointsMap(userId: String, weekId: String): MutableMap<String, Int> {
+        val raw = prefs.getString("week_match_pts_${userId}_$weekId", null) ?: return mutableMapOf()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, Int>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optInt(k, 0)
+            }
+            map
+        } catch (_: Exception) {
+            mutableMapOf()
+        }
+    }
+
+    private fun writeWeeklyMatchPointsMap(userId: String, weekId: String, map: Map<String, Int>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString("week_match_pts_${userId}_$weekId", obj.toString()).apply()
+    }
+
+    fun loadWeeklyPoints(userId: String, weekId: String = currentIsoWeekId()): Int {
+        return readWeeklyMatchPointsMap(userId, weekId).values.sum()
+    }
+
+    fun loadLastWeekResult(): LastWeekResult? {
+        val raw = prefs.getString("last_week_result_json", null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val weekId = obj.optString("weekId", "")
+            if (weekId.isBlank()) return null
+            val weekLabel = obj.optString("weekLabel", weekLabelFromId(weekId))
+            val arr = obj.optJSONArray("entries") ?: JSONArray()
+            val entries = mutableListOf<WeeklyRankingEntry>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                entries.add(
+                    WeeklyRankingEntry(
+                        userId = item.optString("userId", ""),
+                        name = item.optString("name", "Participante"),
+                        avatarColorHex = item.optLong("avatarColorHex", 0xFF00C853L),
+                        avatarPhotoBase64 = item.optString("avatarPhotoBase64", "").takeIf { it.isNotBlank() },
+                        equippedFrameId = item.optString("equippedFrameId", "").takeIf { it.isNotBlank() },
+                        points = item.optInt("points", 0),
+                        exactHits = item.optInt("exactHits", 0)
+                    )
+                )
+            }
+            LastWeekResult(weekId = weekId, weekLabel = weekLabel, entries = entries)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveLastWeekResult(result: LastWeekResult) {
+        val arr = JSONArray()
+        result.entries.forEach { entry ->
+            arr.put(JSONObject().apply {
+                put("userId", entry.userId)
+                put("name", entry.name)
+                put("avatarColorHex", entry.avatarColorHex)
+                if (!entry.avatarPhotoBase64.isNullOrBlank()) put("avatarPhotoBase64", entry.avatarPhotoBase64)
+                if (!entry.equippedFrameId.isNullOrBlank()) put("equippedFrameId", entry.equippedFrameId)
+                put("points", entry.points)
+                put("exactHits", entry.exactHits)
+            })
+        }
+        val root = JSONObject().apply {
+            put("weekId", result.weekId)
+            put("weekLabel", result.weekLabel)
+            put("entries", arr)
+        }
+        prefs.edit().putString("last_week_result_json", root.toString()).apply()
+    }
+
+    fun recordWeeklyPointsAndCheckRollover(
+        user: UserAccount,
+        matches: List<Match>,
+        predictions: Map<String, Prediction>,
+        participants: List<FriendBolao>
+    ): Pair<Int, LastWeekResult?> {
+        val nowWeekId = currentIsoWeekId()
+        val savedWeekId = prefs.getString("active_week_id", null)
+
+        if (savedWeekId != null && savedWeekId != nowWeekId) {
+            val myPrevPoints = loadWeeklyPoints(user.id, savedWeekId)
+            val entriesMap = linkedMapOf<String, WeeklyRankingEntry>()
+            participants.forEach { p ->
+                val pts = when {
+                    p.id == user.id -> maxOf(myPrevPoints, p.weeklyPoints)
+                    p.weekId == savedWeekId || p.weeklyPoints > 0 -> p.weeklyPoints
+                    else -> loadWeeklyPoints(p.id, savedWeekId)
+                }
+                val exact = matches.count { m ->
+                    val pred = p.predictions[m.id]
+                    val score = calculatePredictionPoints(m, pred)
+                    val base = if (pred?.isJoker == true) score / 2 else score
+                    base == 10
+                }
+                entriesMap[p.id] = WeeklyRankingEntry(
+                    userId = p.id,
+                    name = p.name.removeSuffix(" (Você)"),
+                    avatarColorHex = p.avatarColorHex,
+                    avatarPhotoBase64 = p.avatarPhotoBase64 ?: encodeAvatarThumbnailBase64(p.avatarImagePath),
+                    equippedFrameId = p.equippedFrameId,
+                    points = pts,
+                    exactHits = exact
+                )
+            }
+            if (!entriesMap.containsKey(user.id)) {
+                val shop = loadShopState(user.id)
+                entriesMap[user.id] = WeeklyRankingEntry(
+                    userId = user.id,
+                    name = user.name,
+                    avatarColorHex = user.avatarColorHex,
+                    avatarPhotoBase64 = encodeAvatarThumbnailBase64(user.avatarImagePath),
+                    equippedFrameId = shop.equippedFrameId,
+                    points = myPrevPoints,
+                    exactHits = 0
+                )
+            }
+            val archived = LastWeekResult(
+                weekId = savedWeekId,
+                weekLabel = weekLabelFromId(savedWeekId),
+                entries = entriesMap.values.sortedByDescending { it.points }
+            )
+            saveLastWeekResult(archived)
+            prefs.edit().putString("active_week_id", nowWeekId).apply()
+        } else if (savedWeekId == null) {
+            prefs.edit().putString("active_week_id", nowWeekId).apply()
+        }
+
+        val weekPtsMap = readWeeklyMatchPointsMap(user.id, nowWeekId)
+        var changed = false
+        matches.forEach { match ->
+            if (match.status != MatchStatus.SCHEDULED) {
+                val pts = calculatePredictionPoints(match, predictions[match.id])
+                if (weekPtsMap[match.id] != pts) {
+                    weekPtsMap[match.id] = pts
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            writeWeeklyMatchPointsMap(user.id, nowWeekId, weekPtsMap)
+        }
+        return weekPtsMap.values.sum() to loadLastWeekResult()
+    }
+
     fun hasSyncServer(): Boolean = AppConfig.SYNC_BASE_URL.trim().startsWith("http")
 
     private fun syncSuffix(baseUrl: String): String =
@@ -281,7 +515,10 @@ class AppRepository(context: Context) {
         user: UserAccount,
         predictions: Map<String, Prediction>,
         equippedFrameId: String? = null,
-        equippedTitle: String? = null
+        equippedTitle: String? = null,
+        weeklyPoints: Int = loadWeeklyPoints(user.id),
+        weekId: String = currentIsoWeekId(),
+        avatarPhotoBase64: String? = encodeAvatarThumbnailBase64(user.avatarImagePath)
     ): Boolean = withContext(Dispatchers.IO) {
         val baseUrl = AppConfig.SYNC_BASE_URL.trim().trimEnd('/')
         val room = roomCode.trim().uppercase()
@@ -305,17 +542,23 @@ class AppRepository(context: Context) {
             put("favoriteLeague", user.favoriteLeague.shortName)
             if (!equippedFrameId.isNullOrBlank()) put("equippedFrameId", equippedFrameId)
             if (!equippedTitle.isNullOrBlank()) put("equippedTitle", equippedTitle)
+            if (!avatarPhotoBase64.isNullOrBlank()) put("avatarPhotoBase64", avatarPhotoBase64)
+            put("weeklyPoints", weeklyPoints)
+            put("weekId", weekId)
             put("updatedAt", System.currentTimeMillis())
             put("predictions", predsObj)
         }
 
+        var conn: HttpURLConnection? = null
         return@withContext try {
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            val pin = loadRoomPin()
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 connectTimeout = 5000
                 readTimeout = 5000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                if (pin.isNotBlank()) setRequestProperty("X-Room-Pin", pin)
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
                 writer.write(payload.toString())
@@ -323,6 +566,8 @@ class AppRepository(context: Context) {
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -336,7 +581,7 @@ class AppRepository(context: Context) {
 
         val endpoint = "$baseUrl/salas/$room/participantes${syncSuffix(baseUrl)}"
 
-        val body = httpGet(endpoint) ?: return@withContext null
+        val body = httpGet(endpoint, roomPinHeaders()) ?: return@withContext null
         if (body.trim() == "null" || body.isBlank()) return@withContext emptyList()
 
         return@withContext try {
@@ -372,7 +617,10 @@ class AppRepository(context: Context) {
                         predictions = predsMap,
                         isCurrentUser = isMe,
                         equippedFrameId = obj.optString("equippedFrameId", "").takeIf { it.isNotBlank() },
-                        equippedTitle = obj.optString("equippedTitle", "").takeIf { it.isNotBlank() }
+                        equippedTitle = obj.optString("equippedTitle", "").takeIf { it.isNotBlank() },
+                        avatarPhotoBase64 = obj.optString("avatarPhotoBase64", "").takeIf { it.isNotBlank() },
+                        weeklyPoints = obj.optInt("weeklyPoints", 0),
+                        weekId = obj.optString("weekId", "")
                     )
                 )
             }
@@ -389,9 +637,11 @@ class AppRepository(context: Context) {
         currentPredictions: Map<String, Prediction>
     ): List<FriendBolao> {
         val list = mutableListOf<FriendBolao>()
+        val nowWeekId = currentIsoWeekId()
         getAllUsers().forEach { user ->
             val isMe = user.id == currentUser?.id
             val preds = if (isMe) currentPredictions else loadPredictions(user.id)
+            val shop = loadShopState(user.id)
             list.add(
                 FriendBolao(
                     id = user.id,
@@ -400,7 +650,12 @@ class AppRepository(context: Context) {
                     avatarColorHex = user.avatarColorHex,
                     predictions = preds,
                     isCurrentUser = isMe,
-                    avatarImagePath = user.avatarImagePath
+                    avatarImagePath = user.avatarImagePath,
+                    equippedFrameId = shop.equippedFrameId,
+                    equippedTitle = ShopCatalog.findById(shop.equippedTitleId)?.badgeText,
+                    avatarPhotoBase64 = encodeAvatarThumbnailBase64(user.avatarImagePath),
+                    weeklyPoints = loadWeeklyPoints(user.id, nowWeekId),
+                    weekId = nowWeekId
                 )
             )
         }
@@ -659,7 +914,7 @@ class AppRepository(context: Context) {
         if (!baseUrl.startsWith("http") || room.isEmpty()) return@withContext null
 
         val endpoint = "$baseUrl/salas/$room/chat${syncSuffix(baseUrl)}"
-        val body = httpGet(endpoint) ?: return@withContext null
+        val body = httpGet(endpoint, roomPinHeaders()) ?: return@withContext null
         val trimmed = body.trim()
         if (trimmed == "null" || trimmed.isBlank()) return@withContext emptyList()
 
@@ -698,13 +953,16 @@ class AppRepository(context: Context) {
             put("timestampMillis", message.timestampMillis)
         }
 
+        var conn: HttpURLConnection? = null
         return@withContext try {
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            val pin = loadRoomPin()
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 5000
                 readTimeout = 5000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                if (pin.isNotBlank()) setRequestProperty("X-Room-Pin", pin)
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
                 writer.write(payload.toString())
@@ -712,6 +970,52 @@ class AppRepository(context: Context) {
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    // --- GitHub Releases Auto-Updater ---
+
+    suspend fun checkLatestRelease(currentVersion: String): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        val url = "https://api.github.com/repos/ItaloSSilva/bolaodosvei/releases/latest"
+        val body = httpGet(
+            url,
+            mapOf("Accept" to "application/vnd.github+json")
+        ) ?: return@withContext null
+
+        return@withContext try {
+            val root = JSONObject(body)
+            val tagName = root.optString("tag_name", "").trim()
+            if (tagName.isBlank() || !isNewerVersion(tagName, currentVersion)) return@withContext null
+            val assets = root.optJSONArray("assets") ?: return@withContext null
+            var apkUrl = ""
+            var sizeBytes = 0L
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = asset.optString("browser_download_url", "")
+                    sizeBytes = asset.optLong("size", 0L)
+                    break
+                }
+            }
+            if (apkUrl.isBlank()) return@withContext null
+            val sizeLabel = if (sizeBytes > 0L) {
+                String.format(Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
+            } else {
+                "~22 MB"
+            }
+            val notes = root.optString("body", "").trim()
+                .ifBlank { "Melhorias de performance, novos recursos e correções." }
+            AppUpdateInfo(
+                latestVersion = tagName.removePrefix("v").removePrefix("V"),
+                releaseNotes = notes,
+                apkDownloadUrl = apkUrl,
+                fileSizeMb = sizeLabel
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -770,13 +1074,15 @@ class AppRepository(context: Context) {
         }
     }
 
-    private fun httpGet(urlString: String): String? {
+    private fun httpGet(urlString: String, extraHeaders: Map<String, String> = emptyMap()): String? {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 5000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "BolaoDosVei/2.0")
+                setRequestProperty("User-Agent", "BolaoDosVei/1.1.0")
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             if (conn.responseCode in 200..299) {
                 conn.inputStream.bufferedReader().use { it.readText() }
@@ -785,6 +1091,8 @@ class AppRepository(context: Context) {
             }
         } catch (_: Exception) {
             null
+        } finally {
+            conn?.disconnect()
         }
     }
 

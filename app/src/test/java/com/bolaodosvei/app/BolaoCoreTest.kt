@@ -1,0 +1,113 @@
+package com.bolaodosvei.app
+
+import com.bolaodosvei.app.model.League
+import com.bolaodosvei.app.model.Match
+import com.bolaodosvei.app.model.MatchStatus
+import com.bolaodosvei.app.model.Prediction
+import com.bolaodosvei.app.model.StandingRow
+import com.bolaodosvei.app.model.TeamInfo
+import com.bolaodosvei.app.model.calculatePredictionPoints
+import com.bolaodosvei.app.model.computeMatchOracle
+import com.bolaodosvei.app.model.isNewerVersion
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BolaoCoreTest {
+
+    private fun sampleMatch(
+        homeScore: Int = 2,
+        awayScore: Int = 1,
+        status: MatchStatus = MatchStatus.FINISHED,
+        homeName: String = "Flamengo",
+        awayName: String = "Vasco"
+    ): Match = Match(
+        id = "m1",
+        league = League.BRASILEIRAO,
+        homeTeam = TeamInfo(homeName, "FLA", 0xFFE53935),
+        awayTeam = TeamInfo(awayName, "VAS", 0xFF334155),
+        homeScore = homeScore,
+        awayScore = awayScore,
+        status = status,
+        minute = 90,
+        kickoffTime = "16:00",
+        stadium = "Maracanã"
+    )
+
+    @Test
+    fun calculatePredictionPoints_baseAndJokerRules() {
+        val finished = sampleMatch(homeScore = 2, awayScore = 1, status = MatchStatus.FINISHED)
+        val scheduled = sampleMatch(homeScore = 0, awayScore = 0, status = MatchStatus.SCHEDULED)
+        val drawMatch = sampleMatch(homeScore = 1, awayScore = 1, status = MatchStatus.LIVE)
+
+        // Scheduled or null => 0
+        assertEquals(0, calculatePredictionPoints(finished, null))
+        assertEquals(0, calculatePredictionPoints(scheduled, Prediction("m1", 0, 0, isJoker = true)))
+
+        // Exact score => 10 (20 with Joker)
+        assertEquals(10, calculatePredictionPoints(finished, Prediction("m1", 2, 1)))
+        assertEquals(20, calculatePredictionPoints(finished, Prediction("m1", 2, 1, isJoker = true)))
+
+        // Same winner + same goal difference => 7 (14 with Joker)
+        assertEquals(7, calculatePredictionPoints(finished, Prediction("m1", 1, 0)))
+        assertEquals(14, calculatePredictionPoints(finished, Prediction("m1", 3, 2, isJoker = true)))
+
+        // Same winner + different goal difference => 5 (10 with Joker)
+        assertEquals(5, calculatePredictionPoints(finished, Prediction("m1", 3, 0)))
+        assertEquals(10, calculatePredictionPoints(finished, Prediction("m1", 4, 1, isJoker = true)))
+
+        // Non-exact draw => 7 (14 with Joker)
+        assertEquals(7, calculatePredictionPoints(drawMatch, Prediction("m1", 0, 0)))
+        assertEquals(14, calculatePredictionPoints(drawMatch, Prediction("m1", 2, 2, isJoker = true)))
+
+        // Wrong outcome => 0 even with Joker
+        assertEquals(0, calculatePredictionPoints(finished, Prediction("m1", 0, 2, isJoker = true)))
+        assertEquals(0, calculatePredictionPoints(finished, Prediction("m1", 1, 1, isJoker = true)))
+    }
+
+    @Test
+    fun computeMatchOracle_sumsTo100AndIdentifiesFavorite() {
+        val match = sampleMatch(homeName = "Flamengo", awayName = "Vasco")
+
+        // Fallback when standings empty
+        val fallback = computeMatchOracle(match, emptyList())
+        assertEquals(42, fallback.homeWinPct)
+        assertEquals(28, fallback.drawPct)
+        assertEquals(30, fallback.awayWinPct)
+        assertEquals(100, fallback.homeWinPct + fallback.drawPct + fallback.awayWinPct)
+        assertEquals("home", fallback.favorite)
+
+        // Strong home vs weak away
+        val standingsHomeFav = listOf(
+            StandingRow(1, "Flamengo", "FLA", 0xFFE53935, "", 20, 16, 2, 2, 45, 12, 50),
+            StandingRow(18, "Vasco", "VAS", 0xFF334155, "", 20, 3, 5, 12, 14, 38, 14)
+        )
+        val oracleHome = computeMatchOracle(match, standingsHomeFav)
+        assertEquals(100, oracleHome.homeWinPct + oracleHome.drawPct + oracleHome.awayWinPct)
+        assertEquals("home", oracleHome.favorite)
+        assertTrue(oracleHome.homeWinPct > oracleHome.awayWinPct)
+
+        // Weak home vs dominant away
+        val standingsAwayFav = listOf(
+            StandingRow(1, "Vasco", "VAS", 0xFF334155, "", 20, 17, 2, 1, 48, 10, 53),
+            StandingRow(20, "Flamengo", "FLA", 0xFFE53935, "", 20, 2, 4, 14, 10, 42, 10)
+        )
+        val oracleAway = computeMatchOracle(match, standingsAwayFav)
+        assertEquals(100, oracleAway.homeWinPct + oracleAway.drawPct + oracleAway.awayWinPct)
+        assertEquals("away", oracleAway.favorite)
+        assertTrue(oracleAway.awayWinPct > oracleAway.homeWinPct)
+    }
+
+    @Test
+    fun isNewerVersion_comparesSemanticVersions() {
+        assertTrue(isNewerVersion("1.2.0", "1.1.0"))
+        assertTrue(isNewerVersion("v2.0.0", "1.9.9"))
+        assertTrue(isNewerVersion("1.1.1", "1.1.0"))
+        assertTrue(isNewerVersion("1.10.0", "1.2.0"))
+        assertFalse(isNewerVersion("1.1.0", "1.1.0"))
+        assertFalse(isNewerVersion("v1.1.0", "1.1.0"))
+        assertFalse(isNewerVersion("1.0.9", "1.1.0"))
+        assertFalse(isNewerVersion("0.9.9", "1.0.0"))
+    }
+}

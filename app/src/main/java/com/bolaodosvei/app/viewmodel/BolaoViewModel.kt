@@ -5,8 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bolaodosvei.app.data.AppRepository
+import com.bolaodosvei.app.data.AppUpdater
 import com.bolaodosvei.app.model.*
 import com.bolaodosvei.app.notifications.MatchNotificationManager
+import com.bolaodosvei.app.notifications.MatchSyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,6 +21,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
@@ -40,10 +43,18 @@ data class BolaoUiState(
     val chatMessages: List<ChatMessage> = emptyList(),
     val upcomingMatches: List<Match> = emptyList(),
     val dailyChallenges: List<DailyChallenge> = emptyList(),
-    val userStats: UserStats = UserStats()
+    val userStats: UserStats = UserStats(),
+    val currentWeekLabel: String = "",
+    val userWeeklyPoints: Int = 0,
+    val lastWeekResult: LastWeekResult? = null,
+    val availableUpdate: AppUpdateInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val updateError: String? = null,
+    val roomPin: String = ""
 ) {
     val userTotalPoints: Int
-        get() = matches.sumOf { calculatePredictionPoints(it, userPredictions[it.id]) }
+        get() = userWeeklyPoints
 }
 
 class BolaoViewModel(application: Application) : AndroidViewModel(application) {
@@ -57,6 +68,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
     private var chatPollingJob: Job? = null
+    private val goalEventIdCounter = AtomicLong(System.currentTimeMillis())
 
     private val scorersByLeague = mapOf(
         League.BRASILEIRAO to listOf("Pedro", "Estêvão", "Luiz Henrique", "Lucas Moura", "Yuri Alberto", "Hulk"),
@@ -78,13 +90,19 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val hasServer = repository.hasSyncServer()
         val initialShop = savedUser?.let { repository.creditMatchPoints(it.id, initialMatches, preds) } ?: UserShopState()
         val initialChat = repository.loadLocalChat(savedRoom, savedUser?.id)
+        val initialParticipants = repository.buildLocalRealParticipants(savedUser, preds)
+        val initialWeeklyPair = if (savedUser != null) {
+            repository.recordWeeklyPointsAndCheckRollover(savedUser, initialMatches, preds, initialParticipants)
+        } else {
+            0 to repository.loadLastWeekResult()
+        }
 
         _uiState.value = BolaoUiState(
             currentUser = savedUser,
             matches = initialMatches,
             standings = initialStandings,
             userPredictions = preds,
-            participants = repository.buildLocalRealParticipants(savedUser, preds),
+            participants = initialParticipants,
             roomState = RoomState(savedRoom),
             isServerConnected = hasServer,
             roomSyncStatus = buildRoomStatusText(savedRoom, hasServer, null),
@@ -95,13 +113,24 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             chatMessages = initialChat,
             upcomingMatches = initialMatches,
             dailyChallenges = computeDailyChallenges(savedUser?.id, initialMatches, preds),
-            userStats = computeUserStats(initialMatches, preds)
+            userStats = computeUserStats(initialMatches, preds),
+            currentWeekLabel = repository.currentWeekLabel(),
+            userWeeklyPoints = initialWeeklyPair.first,
+            lastWeekResult = initialWeeklyPair.second,
+            roomPin = repository.loadRoomPin()
         )
 
+        MatchSyncWorker.schedulePeriodicSync(application)
         refreshLiveData()
         startLiveEngine()
         if (savedRoom.isNotBlank() && hasServer) {
             refreshChat()
+        }
+        viewModelScope.launch {
+            val update = repository.checkLatestRelease("1.1.0")
+            if (update != null) {
+                _uiState.update { it.copy(availableUpdate = update) }
+            }
         }
     }
 
@@ -152,6 +181,14 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     val updatedShop = state.currentUser?.let { user ->
                         repository.creditMatchPoints(user.id, fetchedMatches, state.userPredictions)
                     } ?: state.shopState
+                    val weeklyPair = state.currentUser?.let { user ->
+                        repository.recordWeeklyPointsAndCheckRollover(
+                            user,
+                            fetchedMatches,
+                            state.userPredictions,
+                            state.participants
+                        )
+                    } ?: (0 to repository.loadLastWeekResult())
                     state.copy(
                         matches = fetchedMatches,
                         upcomingMatches = allSchedule,
@@ -160,7 +197,23 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         lastUpdated = currentTimeString(),
                         shopState = updatedShop,
                         dailyChallenges = computeDailyChallenges(state.currentUser?.id, fetchedMatches, state.userPredictions),
-                        userStats = computeUserStats(allSchedule, state.userPredictions)
+                        userStats = computeUserStats(allSchedule, state.userPredictions),
+                        currentWeekLabel = repository.currentWeekLabel(),
+                        userWeeklyPoints = weeklyPair.first,
+                        lastWeekResult = weeklyPair.second
+                    )
+                }
+                val afterRefresh = _uiState.value
+                val meUser = afterRefresh.currentUser
+                val room = afterRefresh.roomState.roomCode
+                if (meUser != null && room.isNotBlank() && repository.hasSyncServer()) {
+                    repository.pushUserBolaoToRoom(
+                        roomCode = room,
+                        user = meUser,
+                        predictions = afterRefresh.userPredictions,
+                        equippedFrameId = afterRefresh.shopState.equippedFrameId,
+                        equippedTitle = ShopCatalog.findById(afterRefresh.shopState.equippedTitleId)?.badgeText,
+                        weeklyPoints = afterRefresh.userWeeklyPoints
                     )
                 }
                 syncRoomNow()
@@ -252,6 +305,56 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         joinRoom("")
     }
 
+    fun setRoomPin(pin: String) {
+        val clean = repository.saveRoomPin(pin)
+        _uiState.update { it.copy(roomPin = clean) }
+        showBanner(if (clean.isBlank()) "PIN da sala removido" else "PIN da sala aplicado")
+        syncRoomNow()
+        refreshChat()
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update {
+            it.copy(
+                availableUpdate = null,
+                isDownloadingUpdate = false,
+                updateDownloadProgress = 0f,
+                updateError = null
+            )
+        }
+    }
+
+    fun startDownloadAndInstallUpdate() {
+        val update = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+        _uiState.update {
+            it.copy(
+                isDownloadingUpdate = true,
+                updateDownloadProgress = 0f,
+                updateError = null
+            )
+        }
+        viewModelScope.launch {
+            val result = AppUpdater.downloadAndInstallApk(
+                context = getApplication(),
+                apkUrl = update.apkDownloadUrl,
+                onProgress = { pct ->
+                    _uiState.update { it.copy(updateDownloadProgress = pct) }
+                }
+            )
+            result.onSuccess {
+                _uiState.update { it.copy(isDownloadingUpdate = false, updateDownloadProgress = 1f) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateError = err.message ?: "Falha ao baixar atualização."
+                    )
+                }
+            }
+        }
+    }
+
     fun syncRoomNow() {
         syncJob?.cancel()
         syncJob = viewModelScope.launch {
@@ -287,7 +390,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                                 subtitle = "Sala $room • ${me.favoriteLeague.shortName}",
                                 avatarColorHex = me.avatarColorHex,
                                 predictions = cur.userPredictions,
-                                isCurrentUser = true
+                                isCurrentUser = true,
+                                avatarImagePath = me.avatarImagePath,
+                                equippedFrameId = cur.shopState.equippedFrameId,
+                                equippedTitle = ShopCatalog.findById(cur.shopState.equippedTitleId)?.badgeText,
+                                avatarPhotoBase64 = repository.encodeAvatarThumbnailBase64(me.avatarImagePath),
+                                weeklyPoints = cur.userWeeklyPoints,
+                                weekId = repository.currentIsoWeekId()
                             )
                         )
                     }
@@ -327,15 +436,20 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val room = _uiState.value.roomState.roomCode
         val updatedShop = repository.creditMatchPoints(user.id, _uiState.value.matches, preds)
         val localChat = repository.loadLocalChat(room, user.id)
+        val localParticipants = repository.buildLocalRealParticipants(user, preds)
+        val weeklyPair = repository.recordWeeklyPointsAndCheckRollover(user, _uiState.value.matches, preds, localParticipants)
         _uiState.update { state ->
             state.copy(
                 currentUser = user,
                 userPredictions = preds,
-                participants = repository.buildLocalRealParticipants(user, preds),
+                participants = localParticipants,
                 shopState = updatedShop,
                 chatMessages = localChat,
                 dailyChallenges = computeDailyChallenges(user.id, state.matches, preds),
-                userStats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, preds)
+                userStats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, preds),
+                currentWeekLabel = repository.currentWeekLabel(),
+                userWeeklyPoints = weeklyPair.first,
+                lastWeekResult = weeklyPair.second
             )
         }
         viewModelScope.launch {
@@ -345,7 +459,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     user,
                     preds,
                     updatedShop.equippedFrameId,
-                    ShopCatalog.findById(updatedShop.equippedTitleId)?.badgeText
+                    ShopCatalog.findById(updatedShop.equippedTitleId)?.badgeText,
+                    weeklyPair.first
                 )
                 syncRoomNow()
                 refreshChat()
@@ -363,7 +478,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 shopState = UserShopState(),
                 chatMessages = repository.loadLocalChat(state.roomState.roomCode, null),
                 dailyChallenges = computeDailyChallenges(null, state.matches, emptyMap()),
-                userStats = UserStats()
+                userStats = UserStats(),
+                userWeeklyPoints = 0
             )
         }
     }
@@ -407,12 +523,31 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val updated = repository.updateUserAvatarPhoto(current.id, savedPath) ?: return@launch
+            val thumbBase64 = withContext(Dispatchers.IO) {
+                repository.encodeAvatarThumbnailBase64(savedPath)
+            }
             _uiState.update { state ->
                 state.copy(
                     currentUser = updated,
                     participants = state.participants.map { p ->
-                        if (p.isCurrentUser) p.copy(avatarImagePath = savedPath) else p
+                        if (p.isCurrentUser) p.copy(
+                            avatarImagePath = savedPath,
+                            avatarPhotoBase64 = thumbBase64
+                        ) else p
                     }
+                )
+            }
+            val snap = _uiState.value
+            val room = snap.roomState.roomCode
+            if (room.isNotBlank() && repository.hasSyncServer()) {
+                repository.pushUserBolaoToRoom(
+                    room,
+                    updated,
+                    snap.userPredictions,
+                    snap.shopState.equippedFrameId,
+                    ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText,
+                    snap.userWeeklyPoints,
+                    avatarPhotoBase64 = thumbBase64
                 )
             }
             showBanner("Foto de perfil atualizada!")
@@ -426,9 +561,24 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 currentUser = updated,
                 participants = state.participants.map { p ->
-                    if (p.isCurrentUser) p.copy(avatarImagePath = null) else p
+                    if (p.isCurrentUser) p.copy(avatarImagePath = null, avatarPhotoBase64 = null) else p
                 }
             )
+        }
+        viewModelScope.launch {
+            val snap = _uiState.value
+            val room = snap.roomState.roomCode
+            if (room.isNotBlank() && repository.hasSyncServer()) {
+                repository.pushUserBolaoToRoom(
+                    room,
+                    updated,
+                    snap.userPredictions,
+                    snap.shopState.equippedFrameId,
+                    ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText,
+                    snap.userWeeklyPoints,
+                    avatarPhotoBase64 = null
+                )
+            }
         }
         showBanner("Foto de perfil removida")
     }
@@ -681,14 +831,25 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         repository.savePredictions(user.id, updatedPreds)
         _uiState.update { state ->
             val updatedShop = repository.creditMatchPoints(user.id, state.matches, updatedPreds)
+            val weeklyPair = repository.recordWeeklyPointsAndCheckRollover(
+                user,
+                state.matches,
+                updatedPreds,
+                state.participants
+            )
             state.copy(
                 userPredictions = updatedPreds,
                 shopState = updatedShop,
+                userWeeklyPoints = weeklyPair.first,
+                lastWeekResult = weeklyPair.second,
                 dailyChallenges = computeDailyChallenges(user.id, state.matches, updatedPreds),
                 userStats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, updatedPreds),
                 participants = if (state.roomState.isInRoom && repository.hasSyncServer()) {
                     state.participants.map { p ->
-                        if (p.isCurrentUser) p.copy(predictions = updatedPreds) else p
+                        if (p.isCurrentUser) p.copy(
+                            predictions = updatedPreds,
+                            weeklyPoints = weeklyPair.first
+                        ) else p
                     }
                 } else {
                     repository.buildLocalRealParticipants(user, updatedPreds)
@@ -807,7 +968,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun emitGoalEvent(match: Match, isHome: Boolean, scorer: String) {
         val event = GoalEvent(
-            id = System.currentTimeMillis(),
+            id = goalEventIdCounter.incrementAndGet(),
             match = match,
             scoringTeamName = if (isHome) match.homeTeam.name else match.awayTeam.name,
             isHomeTeam = isHome,

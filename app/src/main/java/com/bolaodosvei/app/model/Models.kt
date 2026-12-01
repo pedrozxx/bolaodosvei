@@ -154,7 +154,10 @@ data class FriendBolao(
     val isCurrentUser: Boolean = false,
     val avatarImagePath: String? = null,
     val equippedFrameId: String? = null,
-    val equippedTitle: String? = null
+    val equippedTitle: String? = null,
+    val avatarPhotoBase64: String? = null,
+    val weeklyPoints: Int = 0,
+    val weekId: String = ""
 )
 
 data class RoomState(
@@ -330,6 +333,106 @@ data class UserStats(
     val currentStreak: Int = 0,
     val accuracyPercent: Int = 0
 )
+
+data class WeeklyRankingEntry(
+    val userId: String,
+    val name: String,
+    val avatarColorHex: Long,
+    val avatarPhotoBase64: String? = null,
+    val equippedFrameId: String? = null,
+    val points: Int,
+    val exactHits: Int = 0
+)
+
+data class LastWeekResult(
+    val weekId: String,
+    val weekLabel: String,
+    val entries: List<WeeklyRankingEntry>
+)
+
+data class MatchOracle(
+    val homeWinPct: Int,
+    val drawPct: Int,
+    val awayWinPct: Int,
+    val favorite: String
+)
+
+fun computeMatchOracle(match: Match, standings: List<StandingRow>): MatchOracle {
+    if (standings.isEmpty()) {
+        return MatchOracle(homeWinPct = 42, drawPct = 28, awayWinPct = 30, favorite = "home")
+    }
+    fun findRow(team: TeamInfo): StandingRow? = standings.firstOrNull { row ->
+        row.teamName.equals(team.name, ignoreCase = true) ||
+            row.shortName.equals(team.shortName, ignoreCase = true) ||
+            row.teamName.contains(team.name, ignoreCase = true) ||
+            team.name.contains(row.teamName, ignoreCase = true)
+    }
+
+    val homeRow = findRow(match.homeTeam)
+    val awayRow = findRow(match.awayTeam)
+    if (homeRow == null && awayRow == null) {
+        return MatchOracle(homeWinPct = 42, drawPct = 28, awayWinPct = 30, favorite = "home")
+    }
+
+    val totalTeams = standings.size.coerceAtLeast(10)
+    fun rating(row: StandingRow?): Double {
+        if (row == null) return 0.5
+        val rankScore = (totalTeams - row.position + 1).toDouble() / totalTeams.toDouble()
+        val gdScore = (row.goalDifference.coerceIn(-25, 25) + 25).toDouble() / 50.0
+        val ppgScore = if (row.played > 0) (row.points.toDouble() / (row.played * 3.0)).coerceIn(0.0, 1.0) else 0.5
+        return (rankScore * 0.45) + (ppgScore * 0.40) + (gdScore * 0.15)
+    }
+
+    // Small home-field advantage (+0.08)
+    val homeStrength = rating(homeRow) + 0.08
+    val awayStrength = rating(awayRow)
+    val diff = (homeStrength - awayStrength).coerceIn(-0.85, 0.85)
+
+    val drawPct = (30.0 - kotlin.math.abs(diff) * 18.0).toInt().coerceIn(16, 34)
+    val remaining = 100 - drawPct
+    val homeShare = (0.5 + diff * 0.48).coerceIn(0.18, 0.82)
+    val homePct = (remaining * homeShare).toInt().coerceIn(12, remaining - 12)
+    val awayPct = (remaining - homePct).coerceAtLeast(1)
+
+    val favorite = when {
+        homePct >= awayPct && homePct >= drawPct -> "home"
+        awayPct > homePct && awayPct >= drawPct -> "away"
+        else -> "draw"
+    }
+    return MatchOracle(
+        homeWinPct = homePct,
+        drawPct = drawPct,
+        awayWinPct = awayPct,
+        favorite = favorite
+    )
+}
+
+data class AppUpdateInfo(
+    val latestVersion: String,
+    val releaseNotes: String,
+    val apkDownloadUrl: String,
+    val fileSizeMb: String = "~22 MB"
+)
+
+fun isNewerVersion(latest: String, current: String): Boolean {
+    fun parseParts(v: String): List<Int> =
+        v.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore("-")
+            .split(".")
+            .map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+
+    val latestParts = parseParts(latest)
+    val currentParts = parseParts(current)
+    val maxLen = maxOf(latestParts.size, currentParts.size)
+    for (i in 0 until maxLen) {
+        val l = latestParts.getOrElse(i) { 0 }
+        val c = currentParts.getOrElse(i) { 0 }
+        if (l != c) return l > c
+    }
+    return false
+}
 
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     if (prediction == null || match.status == MatchStatus.SCHEDULED) return 0

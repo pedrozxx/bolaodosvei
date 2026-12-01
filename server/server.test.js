@@ -1,0 +1,282 @@
+const { describe, it, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createAppServer } = require("./server");
+
+function startTestServer(options = {}) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bolao-sync-test-"));
+  const dataFile = path.join(tmpDir, "salas_db.json");
+  const server = createAppServer({ dataFile, ...options });
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({
+        server,
+        baseUrl: `http://127.0.0.1:${port}`,
+        cleanup: () =>
+          new Promise((done) => {
+            server.close(() => {
+              fs.rmSync(tmpDir, { recursive: true, force: true });
+              done();
+            });
+          }),
+      });
+    });
+  });
+}
+
+describe("Bolão dos Véi Sync Server", () => {
+  let ctx;
+
+  before(async () => {
+    ctx = await startTestServer();
+  });
+
+  after(async () => {
+    await ctx.cleanup();
+  });
+
+  it("returns 200 on healthcheck GET /", async () => {
+    const res = await fetch(`${ctx.baseUrl}/`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, "ok");
+    assert.equal(body.app, "Bolao dos Vei Sync Server");
+  });
+
+  it("supports PUT and GET participants with and without .json suffix and preserves avatar/weekly fields", async () => {
+    const participant = {
+      id: "u_italo",
+      name: "Italo",
+      avatarColorHex: 0xff00c853,
+      avatarPhotoBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      weeklyPoints: 42,
+      weekId: "2026-W48",
+      equippedFrameId: "frame_gold",
+      equippedTitle: "Mito do Bolão",
+      predictions: { m1: { home: 2, away: 1 } },
+    };
+
+    const putPlain = await fetch(`${ctx.baseUrl}/salas/BOLAO1/participantes/u_italo`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(participant),
+    });
+    assert.equal(putPlain.status, 200);
+    const putPlainBody = await putPlain.json();
+    assert.equal(putPlainBody.ok, true);
+    assert.equal(putPlainBody.room, "BOLAO1");
+
+    const getJson = await fetch(`${ctx.baseUrl}/salas/bolao1/participantes.json`);
+    assert.equal(getJson.status, 200);
+    const participants = await getJson.json();
+    assert.equal(participants.u_italo.name, "Italo");
+    assert.equal(participants.u_italo.avatarPhotoBase64, participant.avatarPhotoBase64);
+    assert.equal(participants.u_italo.weeklyPoints, 42);
+    assert.equal(participants.u_italo.weekId, "2026-W48");
+    assert.equal(participants.u_italo.equippedFrameId, "frame_gold");
+    assert.equal(participants.u_italo.equippedTitle, "Mito do Bolão");
+
+    const putJson = await fetch(`${ctx.baseUrl}/salas/BOLAO1/participantes/u_maria.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "u_maria", name: "Maria", weeklyPoints: 25 }),
+    });
+    assert.equal(putJson.status, 200);
+
+    const getPlain = await fetch(`${ctx.baseUrl}/salas/BOLAO1/participantes`);
+    assert.equal(getPlain.status, 200);
+    const allParticipants = await getPlain.json();
+    assert.equal(allParticipants.u_maria.weeklyPoints, 25);
+  });
+
+  it("rejects oversized avatarPhotoBase64 (> 32 KB) with 400", async () => {
+    const res = await fetch(`${ctx.baseUrl}/salas/BOLAO1/participantes/u_big`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "u_big",
+        name: "Grande",
+        avatarPhotoBase64: "A".repeat(32 * 1024 + 1),
+      }),
+    });
+    assert.equal(res.status, 400);
+  });
+
+  it("supports POST and GET chat messages with and without .json suffix", async () => {
+    const postRes = await fetch(`${ctx.baseUrl}/salas/CHAT01/chat.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "msg-1",
+        senderId: "u_chat_1",
+        senderName: "Carlos",
+        senderTitle: "Artilheiro",
+        senderFlair: "🔥",
+        text: "  Bora cravar hoje!  ",
+      }),
+    });
+    assert.equal(postRes.status, 200);
+    const postBody = await postRes.json();
+    assert.equal(postBody.ok, true);
+    assert.equal(postBody.count, 1);
+
+    const getRes = await fetch(`${ctx.baseUrl}/salas/CHAT01/chat`);
+    assert.equal(getRes.status, 200);
+    const messages = await getRes.json();
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].text, "Bora cravar hoje!");
+    assert.equal(messages[0].senderName, "Carlos");
+    assert.equal(messages[0].senderTitle, "Artilheiro");
+  });
+
+  it("enforces optional X-Room-Pin (403 on wrong/missing PIN, 200 on right PIN)", async () => {
+    const createRes = await fetch(`${ctx.baseUrl}/salas/VIP99/participantes/u_owner`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Room-Pin": "segredo2026",
+      },
+      body: JSON.stringify({ id: "u_owner", name: "Dono", weeklyPoints: 10 }),
+    });
+    assert.equal(createRes.status, 200);
+
+    const noPinGet = await fetch(`${ctx.baseUrl}/salas/VIP99/participantes`);
+    assert.equal(noPinGet.status, 403);
+
+    const wrongPinGet = await fetch(`${ctx.baseUrl}/salas/VIP99/participantes`, {
+      headers: { "X-Room-Pin": "errado" },
+    });
+    assert.equal(wrongPinGet.status, 403);
+
+    const wrongPinChat = await fetch(`${ctx.baseUrl}/salas/VIP99/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Room-Pin": "errado",
+      },
+      body: JSON.stringify({ senderId: "u_intruder", senderName: "Intruso", text: "Oi" }),
+    });
+    assert.equal(wrongPinChat.status, 403);
+
+    const rightPinGet = await fetch(`${ctx.baseUrl}/salas/VIP99/participantes`, {
+      headers: { "X-Room-Pin": "segredo2026" },
+    });
+    assert.equal(rightPinGet.status, 200);
+    const data = await rightPinGet.json();
+    assert.equal(data.u_owner.name, "Dono");
+
+    const rightPinChat = await fetch(`${ctx.baseUrl}/salas/VIP99/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Room-Pin": "segredo2026",
+      },
+      body: JSON.stringify({ senderId: "u_owner_chat", senderName: "Dono", text: "Bem-vindos" }),
+    });
+    assert.equal(rightPinChat.status, 200);
+  });
+
+  it("rejects reserved prototype keys with 400", async () => {
+    const res1 = await fetch(`${ctx.baseUrl}/salas/__proto__/participantes`);
+    assert.equal(res1.status, 400);
+
+    const res2 = await fetch(`${ctx.baseUrl}/salas/SAFE1/participantes/constructor`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Bad" }),
+    });
+    assert.equal(res2.status, 400);
+
+    const res3 = await fetch(`${ctx.baseUrl}/salas/prototype/chat`);
+    assert.equal(res3.status, 400);
+  });
+
+  it("rejects malformed or non-object JSON payloads with 400", async () => {
+    const resMalformed = await fetch(`${ctx.baseUrl}/salas/BAD1/participantes/u1`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "{not-valid-json",
+    });
+    assert.equal(resMalformed.status, 400);
+
+    const resArray = await fetch(`${ctx.baseUrl}/salas/BAD1/participantes/u1`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "[1, 2, 3]",
+    });
+    assert.equal(resArray.status, 400);
+
+    const resNull = await fetch(`${ctx.baseUrl}/salas/BAD1/participantes/u1`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "null",
+    });
+    assert.equal(resNull.status, 400);
+
+    const resEmptyChat = await fetch(`${ctx.baseUrl}/salas/BAD1/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ senderId: "u1", senderName: "Ana", text: "   " }),
+    });
+    assert.equal(resEmptyChat.status, 400);
+  });
+
+  it("enforces chat anti-spam cooldown per senderId (429)", async () => {
+    const first = await fetch(`${ctx.baseUrl}/salas/SPAM1/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ senderId: "u_spammer", senderName: "Spammer", text: "Msg 1" }),
+    });
+    assert.equal(first.status, 200);
+
+    const second = await fetch(`${ctx.baseUrl}/salas/SPAM1/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ senderId: "u_spammer", senderName: "Spammer", text: "Msg 2" }),
+    });
+    assert.equal(second.status, 429);
+  });
+
+  it("enforces maxRooms (429), maxParticipantsPerRoom (400), and IP rate limit (429)", async () => {
+    const limited = await startTestServer({
+      maxRooms: 1,
+      maxParticipantsPerRoom: 1,
+      maxRequestsPerWindow: 4,
+      rateWindowMs: 60_000,
+    });
+    try {
+      const r1 = await fetch(`${limited.baseUrl}/salas/ROOMA/participantes/u1`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "U1" }),
+      });
+      assert.equal(r1.status, 200);
+
+      const r2 = await fetch(`${limited.baseUrl}/salas/ROOMA/participantes/u2`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "U2" }),
+      });
+      assert.equal(r2.status, 400);
+
+      const r3 = await fetch(`${limited.baseUrl}/salas/ROOMB/participantes/u1`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "U1" }),
+      });
+      assert.equal(r3.status, 429);
+
+      const r4 = await fetch(`${limited.baseUrl}/`);
+      assert.equal(r4.status, 200);
+
+      const r5 = await fetch(`${limited.baseUrl}/`);
+      assert.equal(r5.status, 429);
+    } finally {
+      await limited.cleanup();
+    }
+  });
+});

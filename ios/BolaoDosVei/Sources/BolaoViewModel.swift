@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UserNotifications
 
 @MainActor
 final class BolaoViewModel: ObservableObject {
@@ -8,6 +9,10 @@ final class BolaoViewModel: ObservableObject {
     // Auth & Profile
     @Published var currentUser: UserAccount?
     @Published var authError: String?
+
+    // Theme & Notifications
+    @Published var selectedTheme: ClubThemePreset = .obsidian
+    @Published var notificationSettings: NotificationSettings = NotificationSettings()
 
     // Matches & Standings
     @Published var matches: [Match] = []
@@ -18,9 +23,12 @@ final class BolaoViewModel: ObservableObject {
     @Published var selectedDayFilter: MatchDayFilter = .today
     @Published var isRefreshingMatches: Bool = false
 
-    // Predictions & Stats
+    // Predictions, Weekly Cycle & Stats
     @Published var predictions: [String: Prediction] = [:]
     @Published var userStats: UserStats = UserStats()
+    @Published var weeklyPoints: Int = 0
+    @Published var currentWeekLabel: String = ""
+    @Published var lastWeekResult: LastWeekResult?
 
     // Shop & Daily Challenges
     @Published var shopState: UserShopState = UserShopState()
@@ -28,6 +36,7 @@ final class BolaoViewModel: ObservableObject {
 
     // Room & Friends
     @Published var roomCode: String = ""
+    @Published var roomPin: String = ""
     @Published var friends: [FriendBolao] = []
     @Published var isSyncingRoom: Bool = false
     @Published var syncStatusText: String?
@@ -50,6 +59,11 @@ final class BolaoViewModel: ObservableObject {
         let savedRoom = repository.loadRoomCode()
         currentUser = user
         roomCode = savedRoom
+        roomPin = repository.loadRoomPin()
+        selectedTheme = repository.loadSelectedTheme()
+        notificationSettings = repository.loadNotificationSettings()
+        currentWeekLabel = repository.currentWeekLabel()
+        lastWeekResult = repository.loadLastWeekResult()
         selectedStandingsLeague = user?.favoriteLeague ?? .brasileirao
 
         let initialMatches = repository.defaultMatches()
@@ -86,6 +100,69 @@ final class BolaoViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if !Task.isCancelled {
                 bannerMessage = nil
+            }
+        }
+    }
+
+    // MARK: - Theme & Local Kickoff Notifications (UNUserNotificationCenter)
+
+    func selectTheme(_ theme: ClubThemePreset) {
+        selectedTheme = theme
+        repository.saveSelectedTheme(theme)
+        showBanner("Tema \(theme.displayName) aplicado!")
+    }
+
+    func toggleLeagueNotification(_ league: League, enabled: Bool) {
+        notificationSettings.enabledLeagues[league] = enabled
+        repository.saveNotificationToggle(league: league, enabled: enabled)
+        schedulePreMatchNotifications()
+    }
+
+    func schedulePreMatchNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in
+            guard granted else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let pending = await center.pendingNotificationRequests()
+                let kickoffIds = pending.map(\.identifier).filter { $0.hasPrefix("bolao_kickoff_") }
+                if !kickoffIds.isEmpty {
+                    center.removePendingNotificationRequests(withIdentifiers: kickoffIds)
+                }
+
+                let cal = Calendar.current
+                let now = Date()
+                let scheduled = self.upcomingMatches
+                    .filter { $0.status == .scheduled && self.notificationSettings.isEnabled($0.league) && $0.dayOffset <= 1 }
+                    .prefix(20)
+
+                for match in scheduled {
+                    let parts = match.kickoffTime.split(separator: ":").compactMap { Int($0) }
+                    guard parts.count == 2 else { continue }
+                    guard let baseDay = cal.date(byAdding: .day, value: match.dayOffset, to: cal.startOfDay(for: now)),
+                          let kickoffDate = cal.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: baseDay),
+                          let reminderDate = cal.date(byAdding: .minute, value: -15, to: kickoffDate),
+                          reminderDate > now else {
+                        continue
+                    }
+
+                    let content = UNMutableNotificationContent()
+                    content.title = "⚽ \(match.homeTeam.shortName) x \(match.awayTeam.shortName) em 15 min!"
+                    let hasPred = self.predictions[match.id] != nil
+                    content.body = hasPred
+                        ? "Seu palpite está salvo (\(match.league.shortName)). Boa sorte!"
+                        : "Falta seu palpite no \(match.league.shortName)! Trava no apito inicial."
+                    content.sound = .default
+
+                    let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: reminderDate)
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    let req = UNNotificationRequest(
+                        identifier: "bolao_kickoff_\(match.id)",
+                        content: content,
+                        trigger: trigger
+                    )
+                    try? await center.add(req)
+                }
             }
         }
     }
@@ -143,6 +220,7 @@ final class BolaoViewModel: ObservableObject {
         predictions = [:]
         shopState = UserShopState()
         friends = []
+        weeklyPoints = 0
         authError = nil
     }
 
@@ -174,6 +252,9 @@ final class BolaoViewModel: ObservableObject {
         currentUser = updated
         rebuildFriendsAndStats()
         showBanner("Foto de perfil atualizada!")
+        if !roomCode.isEmpty {
+            Task { await syncRoom() }
+        }
     }
 
     // MARK: - Live Matches & Standings
@@ -199,6 +280,7 @@ final class BolaoViewModel: ObservableObject {
             shopState = repository.creditMatchPoints(userId: user.id, matches: upcomingMatches, predictions: predictions)
         }
         rebuildFriendsAndStats()
+        schedulePreMatchNotifications()
         isRefreshingMatches = false
     }
 
@@ -217,7 +299,6 @@ final class BolaoViewModel: ObservableObject {
         let finalJoker = isJoker ?? (updated[matchId]?.isJoker ?? false)
 
         if finalJoker {
-            // Enforce max 1 Coringa 2x per dayOffset
             for (otherId, otherPred) in updated where otherId != matchId && otherPred.isJoker {
                 let otherDay = allKnown.first(where: { $0.id == otherId })?.dayOffset ?? 0
                 if otherDay == targetDayOffset {
@@ -242,12 +323,14 @@ final class BolaoViewModel: ObservableObject {
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
+            let currentWeekly = weeklyPoints
             Task {
                 _ = await repository.pushUserBolaoToRoom(
                     roomCode: roomCode,
                     user: user,
                     predictions: updated,
-                    shopState: shopState
+                    shopState: shopState,
+                    weeklyPoints: currentWeekly
                 )
             }
         }
@@ -312,9 +395,16 @@ final class BolaoViewModel: ObservableObject {
         showBanner("+\(challenge.rewardPoints) pts resgatados!")
     }
 
-    // MARK: - Room Sync
+    // MARK: - Room Sync & Optional PIN
 
-    func joinOrCreateRoom(_ rawCode: String) {
+    func updateRoomPin(_ rawPin: String) {
+        roomPin = repository.saveRoomPin(rawPin)
+    }
+
+    func joinOrCreateRoom(_ rawCode: String, pin: String? = nil) {
+        if let pin = pin {
+            roomPin = repository.saveRoomPin(pin)
+        }
         let clean = repository.saveRoomCode(rawCode)
         roomCode = clean
         chatMessages = repository.loadLocalChat(roomCode: clean, currentUserId: currentUser?.id)
@@ -349,14 +439,15 @@ final class BolaoViewModel: ObservableObject {
                 roomCode: roomCode,
                 user: user,
                 predictions: predictions,
-                shopState: shopState
+                shopState: shopState,
+                weeklyPoints: weeklyPoints
             )
         }
         if let fetchedFriends = await repository.fetchRoomParticipants(roomCode: roomCode, currentUserId: currentUser?.id) {
             friends = mergeFriendsWithCurrentUser(fetchedFriends)
             syncStatusText = "Sala \(roomCode) sincronizada (\(friends.count) participantes)"
         } else {
-            syncStatusText = "Sem conexão com o servidor — exibindo dados locais"
+            syncStatusText = "Sem conexão ou PIN inválido — exibindo dados locais"
             rebuildFriendsAndStats()
         }
         await refreshChat()
@@ -365,20 +456,43 @@ final class BolaoViewModel: ObservableObject {
 
     private func mergeFriendsWithCurrentUser(_ remote: [FriendBolao]) -> [FriendBolao] {
         var result = remote
-        if let user = currentUser, !result.contains(where: { $0.id == user.id }) {
-            result.append(
-                FriendBolao(
-                    id: user.id,
+        let weekId = repository.currentIsoWeekId()
+        if let user = currentUser {
+            let localThumb = repository.encodeAvatarThumbnailBase64(photoPath: user.avatarImagePath)
+            if let idx = result.firstIndex(where: { $0.id == user.id }) {
+                let existing = result[idx]
+                result[idx] = FriendBolao(
+                    id: existing.id,
                     name: "\(user.name) (Você)",
-                    subtitle: "Sala \(roomCode) • \(user.favoriteLeague.shortName)",
+                    subtitle: existing.subtitle,
                     avatarColorHex: user.avatarColorHex,
                     predictions: predictions,
                     isCurrentUser: true,
                     avatarImagePath: user.avatarImagePath,
+                    avatarPhotoBase64: existing.avatarPhotoBase64 ?? localThumb,
                     equippedFrameId: shopState.equippedFrameId,
-                    equippedTitle: ShopCatalog.findById(shopState.equippedTitleId)?.badgeText
+                    equippedTitle: ShopCatalog.findById(shopState.equippedTitleId)?.badgeText,
+                    weeklyPoints: max(existing.weeklyPoints, weeklyPoints),
+                    weekId: weekId
                 )
-            )
+            } else {
+                result.append(
+                    FriendBolao(
+                        id: user.id,
+                        name: "\(user.name) (Você)",
+                        subtitle: "Sala \(roomCode) • \(user.favoriteLeague.shortName)",
+                        avatarColorHex: user.avatarColorHex,
+                        predictions: predictions,
+                        isCurrentUser: true,
+                        avatarImagePath: user.avatarImagePath,
+                        avatarPhotoBase64: localThumb,
+                        equippedFrameId: shopState.equippedFrameId,
+                        equippedTitle: ShopCatalog.findById(shopState.equippedTitleId)?.badgeText,
+                        weeklyPoints: weeklyPoints,
+                        weekId: weekId
+                    )
+                )
+            }
         }
         return result
     }
@@ -443,7 +557,7 @@ final class BolaoViewModel: ObservableObject {
         sendChatMessage(reactionText)
     }
 
-    // MARK: - Stats & Challenges
+    // MARK: - Stats, Weekly Ranking & Challenges
 
     func totalPoints(for participantPredictions: [String: Prediction]) -> Int {
         let allMatches = Dictionary(grouping: upcomingMatches + matches, by: \.id).compactMapValues(\.first).values
@@ -452,18 +566,46 @@ final class BolaoViewModel: ObservableObject {
         }
     }
 
+    func rankingPoints(for friend: FriendBolao) -> Int {
+        let todayPts = totalPoints(for: friend.predictions)
+        if friend.isCurrentUser {
+            return max(weeklyPoints, todayPts)
+        }
+        return max(friend.weeklyPoints, todayPts)
+    }
+
+    func oracle(for match: Match) -> MatchOracle {
+        let table = standingsByLeague[match.league] ?? []
+        return computeMatchOracle(match: match, standings: table)
+    }
+
     private func rebuildFriendsAndStats() {
+        let allMatches = Array(Dictionary(grouping: upcomingMatches + matches, by: \.id).compactMapValues(\.first).values)
+        currentWeekLabel = repository.currentWeekLabel()
+
+        if let user = currentUser {
+            let result = repository.recordWeeklyPointsAndCheckRollover(
+                user: user,
+                matches: allMatches,
+                predictions: predictions,
+                participants: friends,
+                shopState: shopState
+            )
+            weeklyPoints = result.weeklyPoints
+            lastWeekResult = result.lastWeekResult
+        }
+
         if roomCode.isEmpty {
             friends = repository.buildLocalRealParticipants(
                 currentUser: currentUser,
                 currentPredictions: predictions,
-                shopState: shopState
+                shopState: shopState,
+                weeklyPoints: weeklyPoints
             )
         } else {
             friends = mergeFriendsWithCurrentUser(friends)
         }
 
-        let allMatches = Dictionary(grouping: upcomingMatches + matches, by: \.id).compactMapValues(\.first).values
         var exact = 0
         var outcome = 0
         var evaluated = 0

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UIKit
 
 final class AppRepository {
     static let syncBaseURL = "https://bolao-dos-vei-default-rtdb.firebaseio.com"
@@ -14,17 +15,31 @@ final class AppRepository {
         self.session = URLSession(configuration: config)
     }
 
-    // MARK: - Password Hashing (SHA-256 with Legacy Migration)
+    // MARK: - Password Hashing (Salted SHA-256 with Transparent Legacy Migration)
 
-    private func hashPassword(_ raw: String) -> String {
+    private func sha256Hex(_ raw: String) -> String {
         let digest = SHA256.hash(data: Data(raw.utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return "sha256:\(hex)"
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func hashPasswordSalted(_ raw: String) -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let salt = bytes.map { String(format: "%02x", $0) }.joined()
+        return "sha256s:\(salt):\(sha256Hex("\(salt):\(raw)"))"
     }
 
     private func passwordMatches(stored: String, input: String) -> Bool {
+        if stored.hasPrefix("sha256s:") {
+            let parts = stored.split(separator: ":", maxSplits: 2)
+            guard parts.count == 3 else { return false }
+            let salt = String(parts[1])
+            let expected = String(parts[2])
+            return sha256Hex("\(salt):\(input)") == expected
+        }
         if stored.hasPrefix("sha256:") {
-            return stored == hashPassword(input)
+            let expected = String(stored.dropFirst("sha256:".count))
+            return sha256Hex(input) == expected
         }
         return stored == input
     }
@@ -84,7 +99,7 @@ final class AppRepository {
             id: "u_\(stableId)",
             name: cleanName,
             email: cleanEmail,
-            password: hashPassword(password),
+            password: hashPasswordSalted(password),
             avatarColorHex: avatarColorHex,
             favoriteLeague: favoriteLeague
         )
@@ -104,13 +119,12 @@ final class AppRepository {
         }
 
         var user = all[idx]
-        // Transparent migration from legacy plaintext password
-        if !user.password.hasPrefix("sha256:") {
+        if !user.password.hasPrefix("sha256s:") {
             user = UserAccount(
                 id: user.id,
                 name: user.name,
                 email: user.email,
-                password: hashPassword(password),
+                password: hashPasswordSalted(password),
                 avatarColorHex: user.avatarColorHex,
                 favoriteLeague: user.favoriteLeague,
                 avatarImagePath: user.avatarImagePath
@@ -192,6 +206,176 @@ final class AppRepository {
         return updated
     }
 
+    /// Scales local avatar photo to 72x72 JPEG (quality 0.65, ~3-5 KB) for cross-platform room sync.
+    func encodeAvatarThumbnailBase64(photoPath: String?) -> String? {
+        guard let path = photoPath, !path.isEmpty,
+              let original = UIImage(contentsOfFile: path) else {
+            return nil
+        }
+        let targetSize = CGSize(width: 72, height: 72)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        let scaled = renderer.image { _ in
+            let aspect = max(targetSize.width / original.size.width, targetSize.height / original.size.height)
+            let drawW = original.size.width * aspect
+            let drawH = original.size.height * aspect
+            let drawRect = CGRect(
+                x: (targetSize.width - drawW) / 2.0,
+                y: (targetSize.height - drawH) / 2.0,
+                width: drawW,
+                height: drawH
+            )
+            original.draw(in: drawRect)
+        }
+        guard let jpeg = scaled.jpegData(compressionQuality: 0.65) else { return nil }
+        return jpeg.base64EncodedString()
+    }
+
+    // MARK: - Club Theme & Notification Settings Persistence
+
+    func loadSelectedTheme() -> ClubThemePreset {
+        let raw = defaults.string(forKey: "selected_club_theme_id") ?? ClubThemePreset.obsidian.rawValue
+        return ClubThemePreset(rawValue: raw) ?? .obsidian
+    }
+
+    func saveSelectedTheme(_ theme: ClubThemePreset) {
+        defaults.set(theme.rawValue, forKey: "selected_club_theme_id")
+    }
+
+    func loadNotificationSettings() -> NotificationSettings {
+        var map: [League: Bool] = [:]
+        for league in League.allCases {
+            let key = "notif_\(league.id)"
+            if defaults.object(forKey: key) == nil {
+                map[league] = true
+            } else {
+                map[league] = defaults.bool(forKey: key)
+            }
+        }
+        return NotificationSettings(enabledLeagues: map)
+    }
+
+    func saveNotificationToggle(league: League, enabled: Bool) {
+        defaults.set(enabled, forKey: "notif_\(league.id)")
+    }
+
+    // MARK: - Weekly Bolão Cycle (ISO Week Mon–Sun Rollover + Last Week Archive)
+
+    func currentIsoWeekId(for date: Date = Date()) -> String {
+        var cal = Calendar(identifier: .iso8601)
+        cal.timeZone = TimeZone.current
+        let yearForWeek = cal.component(.yearForWeekOfYear, from: date)
+        let weekOfYear = cal.component(.weekOfYear, from: date)
+        return String(format: "%04d-W%02d", yearForWeek, weekOfYear)
+    }
+
+    func currentWeekLabel(for date: Date = Date()) -> String {
+        var cal = Calendar(identifier: .iso8601)
+        cal.timeZone = TimeZone.current
+        let weekOfYear = cal.component(.weekOfYear, from: date)
+        return "Semana \(weekOfYear)"
+    }
+
+    func loadLastWeekResult() -> LastWeekResult? {
+        guard let data = defaults.data(forKey: "last_week_result_json"),
+              let decoded = try? JSONDecoder().decode(LastWeekResult.self, from: data) else {
+            return nil
+        }
+        return decoded
+    }
+
+    private func saveLastWeekResult(_ result: LastWeekResult) {
+        if let encoded = try? JSONEncoder().encode(result) {
+            defaults.set(encoded, forKey: "last_week_result_json")
+        }
+    }
+
+    func loadWeeklyMatchPoints(userId: String, weekId: String) -> [String: Int] {
+        guard let data = defaults.data(forKey: "week_match_pts_\(userId)_\(weekId)"),
+              let decoded = try? JSONDecoder().decode([String: Int].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    private func saveWeeklyMatchPoints(userId: String, weekId: String, map: [String: Int]) {
+        if let encoded = try? JSONEncoder().encode(map) {
+            defaults.set(encoded, forKey: "week_match_pts_\(userId)_\(weekId)")
+        }
+    }
+
+    /// Accumulates current ISO week's points across all 7 days and archives LastWeekResult on Monday rollover.
+    func recordWeeklyPointsAndCheckRollover(
+        user: UserAccount,
+        matches: [Match],
+        predictions: [String: Prediction],
+        participants: [FriendBolao],
+        shopState: UserShopState
+    ) -> (weeklyPoints: Int, lastWeekResult: LastWeekResult?) {
+        let nowWeekId = currentIsoWeekId()
+        let savedWeekId = defaults.string(forKey: "active_iso_week_id")
+        var archived = loadLastWeekResult()
+
+        if let prevWeek = savedWeekId, !prevWeek.isEmpty, prevWeek != nowWeekId {
+            let prevUserMap = loadWeeklyMatchPoints(userId: user.id, weekId: prevWeek)
+            let prevUserTotal = prevUserMap.values.reduce(0, +)
+            let prevLabel = defaults.string(forKey: "active_iso_week_label") ?? prevWeek
+
+            var entries: [WeeklyRankingEntry] = participants.map { friend in
+                let pts = friend.isCurrentUser ? max(friend.weeklyPoints, prevUserTotal) : friend.weeklyPoints
+                let exacts = matches.filter { m in
+                    calculatePredictionPoints(match: m, prediction: friend.predictions[m.id]) >= 10
+                }.count
+                return WeeklyRankingEntry(
+                    userId: friend.id,
+                    name: friend.name,
+                    avatarColorHex: friend.avatarColorHex,
+                    avatarPhotoBase64: friend.avatarPhotoBase64 ?? (friend.isCurrentUser ? encodeAvatarThumbnailBase64(photoPath: user.avatarImagePath) : nil),
+                    equippedFrameId: friend.equippedFrameId ?? (friend.isCurrentUser ? shopState.equippedFrameId : nil),
+                    points: pts,
+                    exactHits: exacts
+                )
+            }
+            if !entries.contains(where: { $0.userId == user.id }) {
+                entries.append(
+                    WeeklyRankingEntry(
+                        userId: user.id,
+                        name: "\(user.name) (Você)",
+                        avatarColorHex: user.avatarColorHex,
+                        avatarPhotoBase64: encodeAvatarThumbnailBase64(photoPath: user.avatarImagePath),
+                        equippedFrameId: shopState.equippedFrameId,
+                        points: prevUserTotal,
+                        exactHits: 0
+                    )
+                )
+            }
+            entries.sort { $0.points > $1.points }
+            let newArchive = LastWeekResult(weekId: prevWeek, weekLabel: prevLabel, entries: entries)
+            saveLastWeekResult(newArchive)
+            archived = newArchive
+        }
+
+        defaults.set(nowWeekId, forKey: "active_iso_week_id")
+        defaults.set(currentWeekLabel(), forKey: "active_iso_week_label")
+
+        var weekMap = loadWeeklyMatchPoints(userId: user.id, weekId: nowWeekId)
+        var changed = false
+        for match in matches where match.status != .scheduled {
+            let pts = calculatePredictionPoints(match: match, prediction: predictions[match.id])
+            let prev = weekMap[match.id] ?? 0
+            if pts > prev {
+                weekMap[match.id] = pts
+                changed = true
+            }
+        }
+        if changed {
+            saveWeeklyMatchPoints(userId: user.id, weekId: nowWeekId, map: weekMap)
+        }
+
+        return (weekMap.values.reduce(0, +), archived)
+    }
+
     // MARK: - Predictions Persistence
 
     func loadPredictions(userId: String) -> [String: Prediction] {
@@ -222,7 +406,7 @@ final class AppRepository {
         }
     }
 
-    // MARK: - Room Code
+    // MARK: - Room Code & Optional Room PIN (X-Room-Pin)
 
     func loadRoomCode() -> String {
         defaults.string(forKey: "active_room_code") ?? ""
@@ -238,6 +422,17 @@ final class AppRepository {
         return clean
     }
 
+    func loadRoomPin() -> String {
+        defaults.string(forKey: "active_room_pin") ?? ""
+    }
+
+    @discardableResult
+    func saveRoomPin(_ pin: String) -> String {
+        let clean = pin.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set(clean, forKey: "active_room_pin")
+        return clean
+    }
+
     func generateRoomCode() -> String {
         let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
         let suffix = String((0..<4).compactMap { _ in chars.randomElement() })
@@ -248,13 +443,21 @@ final class AppRepository {
         baseUrl.lowercased().contains("firebaseio.com") ? ".json" : ""
     }
 
-    // MARK: - Cross-Platform Room Sync (Matches server/server.js & Firebase RTDB)
+    private func attachRoomPinHeader(to request: inout URLRequest) {
+        let pin = loadRoomPin()
+        if !pin.isEmpty {
+            request.setValue(pin, forHTTPHeaderField: "X-Room-Pin")
+        }
+    }
+
+    // MARK: - Cross-Platform Room Sync (Matches Android & server/server.js)
 
     func pushUserBolaoToRoom(
         roomCode: String,
         user: UserAccount,
         predictions: [String: Prediction],
-        shopState: UserShopState
+        shopState: UserShopState,
+        weeklyPoints: Int
     ) async -> Bool {
         let baseUrl = Self.syncBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let room = roomCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -273,22 +476,28 @@ final class AppRepository {
         }
 
         let equippedTitleName = ShopCatalog.findById(shopState.equippedTitleId)?.badgeText ?? ""
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "id": user.id,
             "name": user.name,
             "avatarColorHex": user.avatarColorHex,
             "favoriteLeague": user.favoriteLeague.shortName,
             "equippedFrameId": shopState.equippedFrameId ?? "",
             "equippedTitle": equippedTitleName,
+            "weeklyPoints": weeklyPoints,
+            "weekId": currentIsoWeekId(),
             "updatedAt": Int64(Date().timeIntervalSince1970 * 1000),
             "predictions": predsDict
         ]
+        if let thumbBase64 = encodeAvatarThumbnailBase64(photoPath: user.avatarImagePath) {
+            payload["avatarPhotoBase64"] = thumbBase64
+        }
 
         guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { return false }
 
         var request = URLRequest(url: url)
         request.httpMethod = "PUT"
         request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        attachRoomPinHeader(to: &request)
         request.httpBody = bodyData
 
         do {
@@ -306,7 +515,7 @@ final class AppRepository {
         guard baseUrl.hasPrefix("http"), !room.isEmpty else { return nil }
 
         let endpoint = "\(baseUrl)/salas/\(room)/participantes\(syncSuffix(for: baseUrl))"
-        guard let data = await httpGetData(urlString: endpoint) else { return nil }
+        guard let data = await httpGetData(urlString: endpoint, includeRoomPin: true) else { return nil }
         let trimmed = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty || trimmed == "null" { return [] }
 
@@ -314,6 +523,7 @@ final class AppRepository {
             return nil
         }
 
+        let currentWeek = currentIsoWeekId()
         var list: [FriendBolao] = []
         for (uid, rawVal) in root {
             guard let obj = rawVal as? [String: Any] else { continue }
@@ -334,6 +544,10 @@ final class AppRepository {
             let colorHex = (obj["avatarColorHex"] as? NSNumber)?.uint64Value ?? 0xFF00C853
             let frameId = (obj["equippedFrameId"] as? String)?.nilIfBlank
             let title = (obj["equippedTitle"] as? String)?.nilIfBlank
+            let photoBase64 = (obj["avatarPhotoBase64"] as? String)?.nilIfBlank
+            let remoteWeekId = (obj["weekId"] as? String) ?? ""
+            let rawWeeklyPts = (obj["weeklyPoints"] as? NSNumber)?.intValue ?? 0
+            let effectiveWeeklyPts = (remoteWeekId.isEmpty || remoteWeekId == currentWeek) ? rawWeeklyPts : 0
 
             list.append(
                 FriendBolao(
@@ -343,8 +557,11 @@ final class AppRepository {
                     avatarColorHex: colorHex,
                     predictions: predsMap,
                     isCurrentUser: isMe,
+                    avatarPhotoBase64: photoBase64,
                     equippedFrameId: frameId,
-                    equippedTitle: title
+                    equippedTitle: title,
+                    weeklyPoints: effectiveWeeklyPts,
+                    weekId: remoteWeekId
                 )
             )
         }
@@ -354,13 +571,16 @@ final class AppRepository {
     func buildLocalRealParticipants(
         currentUser: UserAccount?,
         currentPredictions: [String: Prediction],
-        shopState: UserShopState
+        shopState: UserShopState,
+        weeklyPoints: Int
     ) -> [FriendBolao] {
-        getAllUsers().map { user in
+        let weekId = currentIsoWeekId()
+        return getAllUsers().map { user in
             let isMe = (user.id == currentUser?.id)
             let preds = isMe ? currentPredictions : loadPredictions(userId: user.id)
             let userShop = isMe ? shopState : loadShopState(userId: user.id)
             let titleText = ShopCatalog.findById(userShop.equippedTitleId)?.badgeText
+            let userWeekly = isMe ? weeklyPoints : loadWeeklyMatchPoints(userId: user.id, weekId: weekId).values.reduce(0, +)
             return FriendBolao(
                 id: user.id,
                 name: isMe ? "\(user.name) (Você)" : user.name,
@@ -369,8 +589,11 @@ final class AppRepository {
                 predictions: preds,
                 isCurrentUser: isMe,
                 avatarImagePath: user.avatarImagePath,
+                avatarPhotoBase64: encodeAvatarThumbnailBase64(photoPath: user.avatarImagePath),
                 equippedFrameId: userShop.equippedFrameId,
-                equippedTitle: titleText
+                equippedTitle: titleText,
+                weeklyPoints: userWeekly,
+                weekId: weekId
             )
         }
     }
@@ -576,7 +799,7 @@ final class AppRepository {
         guard baseUrl.hasPrefix("http"), !room.isEmpty else { return nil }
 
         let endpoint = "\(baseUrl)/salas/\(room)/chat\(syncSuffix(for: baseUrl))"
-        guard let data = await httpGetData(urlString: endpoint) else { return nil }
+        guard let data = await httpGetData(urlString: endpoint, includeRoomPin: true) else { return nil }
         let trimmed = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty || trimmed == "null" { return [] }
 
@@ -613,6 +836,7 @@ final class AppRepository {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        attachRoomPinHeader(to: &request)
         request.httpBody = bodyData
 
         do {
@@ -639,7 +863,6 @@ final class AppRepository {
         espnDateFmt.locale = Locale(identifier: "en_US_POSIX")
         espnDateFmt.dateFormat = "yyyyMMdd"
 
-        // Query days 0..4 to capture late-night UTC games on day+1..day+4
         let dateParams: [String] = (0...4).compactMap { offset in
             cal.date(byAdding: .day, value: offset, to: startOfToday).map { espnDateFmt.string(from: $0) }
         }
@@ -699,11 +922,14 @@ final class AppRepository {
         }
     }
 
-    private func httpGetData(urlString: String) async -> Data? {
+    private func httpGetData(urlString: String, includeRoomPin: Bool = false) async -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("BolaoDosVei-iOS/2.0", forHTTPHeaderField: "User-Agent")
+        if includeRoomPin {
+            attachRoomPinHeader(to: &request)
+        }
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
