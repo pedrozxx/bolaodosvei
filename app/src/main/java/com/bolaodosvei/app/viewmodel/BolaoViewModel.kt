@@ -28,8 +28,6 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
-    /** Mensagens minhas que não chegaram à sala: o chat mostra "não enviada · toque para reenviar". */
-    val chatFailedIds: Set<String> = emptySet(),
     /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
     val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
@@ -50,6 +48,8 @@ data class BolaoUiState(
     val selectedThemeId: String = "default_black",
     val shopState: UserShopState = UserShopState(),
     val chatMessages: List<ChatMessage> = emptyList(),
+    /** Mensagens minhas que não chegaram à sala: o chat mostra "não enviada · toque para reenviar". */
+    val chatFailedIds: Set<String> = emptySet(),
     val upcomingMatches: List<Match> = emptyList(),
     val dailyChallenges: List<DailyChallenge> = emptyList(),
     val userStats: UserStats = UserStats(),
@@ -77,6 +77,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
+    private var chatPollingJob: Job? = null
     /** Um envio do meu bolão por vez (ver pushMyBolao). */
     private val bolaoPushLock = Mutex()
     /** Mensagens minhas que ainda não chegaram à sala (enviando ou falharam): ficam na conversa até chegar. */
@@ -84,7 +85,6 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     /** Buscas do chat: a resposta de uma busca mais velha que a última aplicada é descartada. */
     private var chatFetchStarted = 0
     private var chatFetchApplied = 0
-    private var chatPollingJob: Job? = null
     private val goalEventIdCounter = AtomicLong(System.currentTimeMillis())
 
     private val scorersByLeague = mapOf(
@@ -564,8 +564,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
-        repository.logout()
         chatOutbox.clear() // o que não chegou à sala é de quem saiu: não aparece nem é reenviado na conta seguinte
+        repository.logout()
         _uiState.update { state ->
             state.copy(
                 chatFailedIds = emptySet(),
