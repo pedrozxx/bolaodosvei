@@ -25,12 +25,12 @@ android {
         release {
             // Assinado só quando o workflow de release fornece a chave (segredos do GitHub).
             // Sem ela, o release sai sem assinatura, como antes.
-            System.getenv("ANDROID_KEYSTORE_PATH")?.let { keystore ->
+            System.getenv("BOLAO_KEYSTORE_PATH")?.let { keystore ->
                 signingConfig = signingConfigs.create("release") {
                     storeFile = file(keystore)
-                    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                    keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    storePassword = System.getenv("BOLAO_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("BOLAO_KEY_ALIAS")
+                    keyPassword = System.getenv("BOLAO_KEY_PASSWORD")
                 }
             }
             isMinifyEnabled = false
