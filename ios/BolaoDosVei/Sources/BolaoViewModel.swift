@@ -17,7 +17,12 @@ final class BolaoViewModel: ObservableObject {
     @Published var liveStandingLeagues: Set<League> = []
     @Published var selectedLeague: League? = nil
     @Published var selectedStandingsLeague: League = .brasileirao
-    @Published var selectedDayFilter: MatchDayFilter = .today
+    @Published var selectedDayFilter: MatchDayFilter = .today {
+        didSet { if selectedDayFilter == .past { loadPastMatches() } }
+    }
+    /// Jogos encerrados dos últimos 7 dias (filtro "Anteriores"); nil = ainda não carregou nesta sessão.
+    @Published var pastMatches: [Match]?
+    @Published var isLoadingPastMatches = false
     @Published var isRefreshingMatches: Bool = false
 
     // Predictions & Stats
@@ -76,6 +81,7 @@ final class BolaoViewModel: ObservableObject {
 
         liveUpdateTask = Task {
             await refreshLiveData()
+            loadPastMatches() // uma vez por sessão: credita jogo que terminou depois da meia-noite
             if !savedRoom.isEmpty {
                 await syncRoom()
             }
@@ -192,6 +198,23 @@ final class BolaoViewModel: ObservableObject {
     }
 
     // MARK: - Live Matches & Standings
+
+    /// Busca os encerrados dos últimos 7 dias uma vez por sessão e credita os pontos que faltavam.
+    func loadPastMatches() {
+        guard !isLoadingPastMatches, pastMatches == nil else { return }
+        isLoadingPastMatches = true
+        Task {
+            if let past = await repository.fetchPastMatches(days: 7) {
+                pastMatches = past
+                if let user = currentUser {
+                    shopState = repository.creditMatchPoints(userId: user.id, matches: past, predictions: predictions)
+                }
+            } else {
+                showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
+            }
+            isLoadingPastMatches = false
+        }
+    }
 
     func refreshLiveData() async {
         // Timer e "puxar para atualizar" podem coincidir: uma busca por vez, como no Android.

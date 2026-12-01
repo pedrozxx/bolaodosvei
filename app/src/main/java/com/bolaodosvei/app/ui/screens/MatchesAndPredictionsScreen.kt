@@ -65,15 +65,19 @@ fun MatchesAndPredictionsScreen(
     upcomingMatches: List<Match> = emptyList(),
     onToggleJoker: (String) -> Unit = {},
     espnOffline: Boolean = false,
-    standings: Map<League, List<StandingRow>> = emptyMap()
+    standings: Map<League, List<StandingRow>> = emptyMap(),
+    pastMatches: List<Match>? = null,
+    isLoadingPastMatches: Boolean = false,
+    onShowPast: () -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
     val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
     var selectedDayFilter by rememberSaveable { mutableStateOf(MatchDayFilter.TODAY) }
 
-    val dayMatches = remember(matches, upcomingMatches, selectedDayFilter) {
+    val dayMatches = remember(matches, upcomingMatches, selectedDayFilter, pastMatches, userPredictions) {
         when (selectedDayFilter) {
+            MatchDayFilter.PAST -> pastPredictionHistory(pastMatches.orEmpty(), userPredictions)
             MatchDayFilter.TODAY -> matches
             MatchDayFilter.TOMORROW -> upcomingMatches.filter { it.dayOffset == 1 }
             MatchDayFilter.UPCOMING -> upcomingMatches.filter { it.dayOffset >= 2 }
@@ -129,7 +133,10 @@ fun MatchesAndPredictionsScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(CircleShape)
-                                        .clickable { selectedDayFilter = dayFilter }
+                                        .clickable {
+                                            selectedDayFilter = dayFilter
+                                            if (dayFilter == MatchDayFilter.PAST) onShowPast()
+                                        }
                                 ) {
                                     Text(
                                         text = dayFilter.label,
@@ -252,7 +259,10 @@ fun MatchesAndPredictionsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = if (espnOffline) {
+                                            text = if (selectedDayFilter == MatchDayFilter.PAST) {
+                                                if (isLoadingPastMatches) "Carregando os últimos 7 dias…"
+                                                else "Nenhum palpite seu em jogos dos últimos 7 dias"
+                                            } else if (espnOffline) {
                                                 "Sem conexão com a ESPN"
                                             } else if (selectedLeagueFilter == null) {
                                                 "Nenhum jogo programado para ${selectedDayFilter.label.lowercase()}"
@@ -482,7 +492,7 @@ private fun MatchPredictionCard(
                         )
                     }
                     MatchStatus.FINISHED -> Text(
-                        text = "ENCERRADO",
+                        text = if (match.dayOffset < 0) "ENCERRADO · ${match.dateLabel}" else "ENCERRADO",
                         color = activeTheme.textSecondaryColor,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
