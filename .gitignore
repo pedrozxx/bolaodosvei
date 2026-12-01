@@ -12,3 +12,6 @@ ios/BolaoDosVei/*.xcodeproj/
 ios/BolaoDosVei/*.ipa
 .DS_Store
 Thumbs.db
+# Chave de assinatura do APK: nunca no repositório (vai como segredo do GitHub)
+*.jks
+*.keystore

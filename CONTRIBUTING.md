@@ -49,3 +49,31 @@ Antes de abrir o PR, execute os checks correspondentes às áreas que você alte
 1. Faça commit das suas alterações com mensagens claras.
 2. Envie a branch para o seu fork (`git push origin feat/minha-melhoria`).
 3. Abra o Pull Request para a branch `main`, preenchendo o template de PR com o resumo das mudanças e o checklist de testes executados.
+
+## 5. Publicar uma versão do APK (mantenedor)
+
+O workflow `android-release.yml` testa, gera o APK assinado e cria um Release com ele a cada tag `vX.Y.Z`.
+
+**Uma vez só: a chave de assinatura.** O Android só instala por cima do app que a pessoa já tem se o APK novo for assinado com a **mesma chave** do anterior; com outra chave, a instalação é recusada e a pessoa precisa desinstalar, perdendo login, palpites e pontos guardados no aparelho.
+
+- Se o APK que o pessoal tem é o `app-debug.apk` gerado no seu PC, a chave é a de debug desse PC: `~/.android/debug.keystore` (alias `androiddebugkey`, senhas `android`). Para conferir, o SHA-256 de `apksigner verify --print-certs BolaoDosVei.apk` tem de bater com o de `keytool -list -v -keystore ~/.android/debug.keystore -storepass android`.
+- Guarde uma cópia da chave fora do PC: sem ela, nenhuma versão futura instala por cima.
+
+Cadastre 4 segredos em *Settings → Secrets and variables → Actions*, ou pelo `gh`:
+
+```bash
+base64 -w0 ~/.android/debug.keystore | gh secret set ANDROID_KEYSTORE_BASE64   # no macOS: base64 -i ~/.android/debug.keystore
+gh secret set ANDROID_KEYSTORE_PASSWORD --body android
+gh secret set ANDROID_KEY_ALIAS --body androiddebugkey
+gh secret set ANDROID_KEY_PASSWORD --body android
+```
+*(No Windows, o primeiro vira: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set ANDROID_KEYSTORE_BASE64`)*
+
+**A cada versão:**
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+O Release sai com `BolaoDosVei-1.0.1.apk`. O `versionCode` vem da tag (`v1.2.3` → `10203`), então cada versão é maior que a anterior; o app de hoje tem `versionCode` 1, e qualquer tag a partir de `v1.0.1` já é atualização.
