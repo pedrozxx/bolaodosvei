@@ -53,8 +53,8 @@ final class BolaoViewModel: ObservableObject {
     /// Buscas do chat: a resposta de uma busca mais velha que a última aplicada é descartada.
     private var chatFetchStarted = 0
     private var chatFetchApplied = 0
-    /// Envios do meu bolão: só o mais novo decide se ficou pendente (ver pushMyBolao).
-    private var bolaoPushGen = 0
+    /// Último envio do meu bolão: o próximo espera ele terminar (ver pushMyBolao).
+    private var bolaoPushTail: Task<Bool, Never>?
     private var chatPollingTask: Task<Void, Never>?
     private var liveUpdateTask: Task<Void, Never>?
     /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
@@ -257,6 +257,7 @@ final class BolaoViewModel: ObservableObject {
 
     func logout() {
         chatPollingTask?.cancel()
+        clearChatOutbox() // o que não chegou à sala é de quem saiu: não aparece nem é reenviado na conta seguinte
         repository.logout()
         currentUser = nil
         predictions = [:]
@@ -378,23 +379,28 @@ final class BolaoViewModel: ObservableObject {
         }
     }
 
-    /// Manda meus palpites e cosméticos para a sala. Se falhar, fica pendente (gravado, vale também depois de
-    /// fechar o app) e o laço da sala reenvia. Igual ao Android.
+    /// Manda meus palpites e cosméticos para a sala. A pendência é gravada ANTES do envio (se o app fechar no
+    /// meio, a próxima abertura reenvia) e só sai se deu certo; o laço da sala reenvia o que ficou.
+    /// Um envio por vez: o seguinte lê o estado depois de o anterior terminar, então a sala nunca recebe um
+    /// retrato velho por cima de um novo, e a pendência fica com o resultado do mais novo. Igual ao Android.
     private func pushMyBolao(room: String) async -> Bool {
-        guard let user = currentUser else { return false }
-        bolaoPushGen += 1
-        let gen = bolaoPushGen
-        let ok = await repository.pushUserBolaoToRoom(
-            roomCode: room,
-            user: user,
-            predictions: predictions,
-            shopState: shopState,
-            weeklyPoints: weeklyPoints // ranking semanal (main): o reenvio não pode zerar
-        )
-        // Só o envio mais novo decide: um velho que termina com sucesso depois de um novo que falhou
-        // apagaria a pendência, e a sala ficaria com os palpites velhos.
-        if gen == bolaoPushGen { repository.roomPushPending = !ok }
-        return ok
+        let previous = bolaoPushTail
+        let push = Task { () -> Bool in
+            _ = await previous?.value
+            guard let user = currentUser else { return false }
+            repository.roomPushPending = true
+            let ok = await repository.pushUserBolaoToRoom(
+                roomCode: room,
+                user: user,
+                predictions: predictions,
+                shopState: shopState,
+                weeklyPoints: weeklyPoints // ranking semanal (main): o reenvio não pode zerar
+            )
+            repository.roomPushPending = !ok
+            return ok
+        }
+        bolaoPushTail = push
+        return await push.value
     }
 
     func toggleJoker(matchId: String) {
@@ -467,9 +473,14 @@ final class BolaoViewModel: ObservableObject {
             roomPin = repository.saveRoomPin(pin)
         }
         let clean = repository.saveRoomCode(rawCode)
+        // Trocar de sala deixa para trás o que não chegou à antiga; tocar "Entrar" de novo na mesma sala (o
+        // campo já vem com o código dela) não apaga nada.
+        if clean != roomCode { clearChatOutbox() }
         roomCode = clean
-        clearChatOutbox()
-        chatMessages = repository.loadLocalChat(roomCode: clean, currentUserId: currentUser?.id)
+        chatMessages = mergeChatOutbox(
+            repository.loadLocalChat(roomCode: clean, currentUserId: currentUser?.id),
+            Array(chatOutbox.values)
+        ).messages
         if clean.isEmpty {
             repository.roomPushPending = false
             syncStatusText = nil
@@ -591,8 +602,10 @@ final class BolaoViewModel: ObservableObject {
               gen > chatFetchApplied, room == roomCode else { return }
         chatFetchApplied = gen
         repository.saveLocalChat(roomCode: room, messages: remote)
-        // As minhas que ainda não chegaram continuam na conversa; a cópia do servidor vence pelo id.
-        chatMessages = (remote + chatOutbox.values).recentUniqueChat()
+        let merged = mergeChatOutbox(remote, Array(chatOutbox.values))
+        for id in merged.arrived { chatOutbox[id] = nil }
+        chatFailedIds.subtract(merged.arrived)
+        chatMessages = merged.messages
     }
 
     /// O que não chegou à sala antiga fica para trás ao trocar de sala.
@@ -642,11 +655,11 @@ final class BolaoViewModel: ObservableObject {
         Task {
             let ok = await repository.pushRoomChatMessage(roomCode: room, message: msg)
             isSendingChat = false
-            guard room == roomCode else { return } // trocou de sala: o outbox já foi esvaziado
+            // Sai do outbox quando aparecer na lista do servidor (refreshChat), não pelo "ok" do POST. Falha só
+            // marca o que ainda está no outbox: trocou de sala, ou o servidor já mostrou a mensagem, não marca.
             if ok {
-                chatOutbox[msg.id] = nil
                 await refreshChat()
-            } else {
+            } else if room == roomCode, chatOutbox[msg.id] != nil {
                 chatFailedIds.insert(msg.id)
                 showBanner("Mensagem não enviada: sem conexão com a sala. Toque nela para reenviar.")
             }
