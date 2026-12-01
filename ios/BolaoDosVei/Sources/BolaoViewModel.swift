@@ -283,12 +283,12 @@ final class BolaoViewModel: ObservableObject {
             let path = await Task.detached(priority: .userInitiated) {
                 repository.saveProfilePhotoData(userId: user.id, imageData: data)
             }.value
-            // Quem saiu da conta enquanto a foto era reduzida não volta a ficar logado por causa dela.
-            guard currentUser?.id == user.id else { return }
             guard let path, let updated = repository.updateUserAvatarPhoto(userId: user.id, photoPath: path) else {
                 showBanner("Não foi possível salvar a foto.")
                 return
             }
+            // Quem saiu da conta enquanto a foto era reduzida: a foto fica na conta dela, mas não reloga ninguém.
+            guard currentUser?.id == user.id else { return }
             currentUser = updated
             rebuildFriendsAndStats()
             showBanner("Foto de perfil atualizada!")
