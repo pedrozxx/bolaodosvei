@@ -578,7 +578,8 @@ final class AppRepository {
     }
 
     private func parseChatObject(_ obj: [String: Any], currentUserId: String?) -> ChatMessage? {
-        let text = (obj["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // Mesmo limite do envio: o Firebase aceita qualquer tamanho, e um texto enorme travaria a tela do chat.
+        let text = String(((obj["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").prefix(500))
         guard !text.isEmpty else { return nil }
         let senderId = (obj["senderId"] as? String) ?? ""
         let ts = (obj["timestampMillis"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000)

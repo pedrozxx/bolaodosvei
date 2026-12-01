@@ -659,7 +659,8 @@ class AppRepository(context: Context) {
     }
 
     private fun parseChatMessageObj(obj: JSONObject, currentUserId: String?): ChatMessage? {
-        val text = obj.optString("text", "").trim()
+        // Mesmo limite do envio: o Firebase aceita qualquer tamanho, e um texto enorme travaria a tela do chat.
+        val text = obj.optString("text", "").trim().take(500)
         if (text.isEmpty()) return null
         val senderId = obj.optString("senderId", "")
         val ts = obj.optLong("timestampMillis", System.currentTimeMillis())
