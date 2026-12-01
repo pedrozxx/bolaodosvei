@@ -90,7 +90,7 @@ fun MatchesAndPredictionsScreen(
 
     val missingPredictionsCount = remember(dayMatches, userPredictions) {
         dayMatches.count { m ->
-            m.status == MatchStatus.SCHEDULED && !userPredictions.containsKey(m.id)
+            !isPredictionLocked(m) && !userPredictions.containsKey(m.id)
         }
     }
 
@@ -409,7 +409,7 @@ private fun MatchPredictionCard(
     var showFriends by rememberSaveable(match.id) { mutableStateOf(false) }
 
     val isLive = match.status == MatchStatus.LIVE || match.status == MatchStatus.HALFTIME
-    val isLocked = match.status != MatchStatus.SCHEDULED
+    val isLocked = isPredictionLocked(match)
     val isJoker = savedPrediction?.isJoker == true
     val earnedPoints = calculatePredictionPoints(match, savedPrediction)
     val friendsWithPrediction = otherFriends.filter { it.predictions.containsKey(match.id) }

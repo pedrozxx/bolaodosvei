@@ -326,7 +326,7 @@ final class BolaoViewModel: ObservableObject {
     func savePrediction(matchId: String, homeScore: Int, awayScore: Int, isJoker: Bool? = nil) {
         guard let user = currentUser else { return }
         let allKnown = upcomingMatches + matches
-        if let match = allKnown.first(where: { $0.id == matchId }), match.status != .scheduled {
+        if let match = allKnown.first(where: { $0.id == matchId }), isPredictionLocked(match: match) {
             showBanner("Palpite travado: o jogo já começou!")
             return
         }
@@ -375,7 +375,7 @@ final class BolaoViewModel: ObservableObject {
 
     func toggleJoker(matchId: String) {
         let allKnown = upcomingMatches + matches
-        guard let match = allKnown.first(where: { $0.id == matchId }), match.status == .scheduled else {
+        guard let match = allKnown.first(where: { $0.id == matchId }), !isPredictionLocked(match: match) else {
             showBanner("Palpite travado: o jogo já começou!")
             return
         }

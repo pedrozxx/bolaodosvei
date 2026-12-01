@@ -886,7 +886,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val user = stateSnap.currentUser ?: return
         val allKnownMatches = (stateSnap.upcomingMatches + stateSnap.matches).distinctBy { it.id }
         val targetMatch = allKnownMatches.firstOrNull { it.id == matchId }
-        if (targetMatch != null && targetMatch.status != MatchStatus.SCHEDULED) {
+        if (targetMatch != null && isPredictionLocked(targetMatch)) {
             showBanner("Palpite travado: o jogo já começou!")
             return
         }
@@ -961,7 +961,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleJoker(matchId: String) {
         val stateSnap = _uiState.value
         val targetMatch = (stateSnap.upcomingMatches + stateSnap.matches).firstOrNull { it.id == matchId }
-        if (targetMatch != null && targetMatch.status != MatchStatus.SCHEDULED) {
+        if (targetMatch != null && isPredictionLocked(targetMatch)) {
             showBanner("Palpite travado: o jogo já começou!")
             return
         }

@@ -167,6 +167,8 @@ struct Match: Identifiable, Codable, Hashable {
     let isLiveApi: Bool
     let dayOffset: Int
     let dateLabel: String
+    /// Horário marcado do jogo vindo da ESPN; nil = desconhecido.
+    let kickoffDate: Date?
 
     init(
         id: String,
@@ -182,7 +184,8 @@ struct Match: Identifiable, Codable, Hashable {
         lastScorer: String? = nil,
         isLiveApi: Bool = false,
         dayOffset: Int = 0,
-        dateLabel: String = "Hoje"
+        dateLabel: String = "Hoje",
+        kickoffDate: Date? = nil
     ) {
         self.id = id
         self.league = league
@@ -198,6 +201,7 @@ struct Match: Identifiable, Codable, Hashable {
         self.isLiveApi = isLiveApi
         self.dayOffset = dayOffset
         self.dateLabel = dateLabel
+        self.kickoffDate = kickoffDate
     }
 
     var isLiveNow: Bool {
@@ -245,6 +249,12 @@ struct Prediction: Codable, Hashable {
 /// - 5 pts: correct outcome (win/draw/loss)
 /// - 0 pts: miss or match still scheduled
 /// - x2 multiplier when `prediction.isJoker` is true
+/// Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em
+/// memória (app que ainda não atualizou) deixava palpitar com o jogo rolando. Igual em Models.kt.
+func isPredictionLocked(match: Match, now: Date = Date()) -> Bool {
+    match.status != .scheduled || (match.kickoffDate.map { now >= $0 } ?? false)
+}
+
 func calculatePredictionPoints(match: Match, prediction: Prediction?) -> Int {
     guard let prediction = prediction, match.status != .scheduled else {
         return 0
