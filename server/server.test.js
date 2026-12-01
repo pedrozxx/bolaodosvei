@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { createAppServer } = require("./server");
+const { createAppServer, resolveRoomOwnerId } = require("./server");
 
 function startTestServer(options = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bolao-sync-test-"));
@@ -410,4 +410,58 @@ test("falha ao gravar: a mensagem não fica no chat e o reenvio não finge suces
   fs.rmdirSync(tmp);
   assert.equal((await postChat(base, mensagem)).status, 200);
   assert.equal((await getChat(base)).length, 1);
+});
+
+test("dono da sala: transfere após 3 dias inativo e permite remover membros", async (t) => {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const now = 1_700_000_000_000;
+  const activeOwner = resolveRoomOwnerId({
+    u1: { name: "Primeiro", joinedAt: now - 5 * dayMs, lastActiveAt: now - 1 * dayMs },
+    u2: { name: "Segundo", joinedAt: now - 4 * dayMs, lastActiveAt: now },
+  }, now);
+  assert.equal(activeOwner, "u1");
+
+  const transferredOwner = resolveRoomOwnerId({
+    u1: { name: "Primeiro", joinedAt: now - 5 * dayMs, lastActiveAt: now - 4 * dayMs },
+    u2: { name: "Segundo", joinedAt: now - 4 * dayMs, lastActiveAt: now - 1 * dayMs },
+    u3: { name: "Terceiro", joinedAt: now - 2 * dayMs, lastActiveAt: now },
+  }, now);
+  assert.equal(transferredOwner, "u2");
+
+  const { base } = await startServer(t);
+  const t0 = Date.now();
+  await fetch(`${base}/salas/DONO-01/participantes/u1`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Dono", joinedAt: t0 - 10_000, lastActiveAt: t0 }),
+  });
+  await fetch(`${base}/salas/DONO-01/participantes/u2`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Membro", joinedAt: t0 - 5_000, lastActiveAt: t0 }),
+  });
+
+  // Não-dono tentando remover recebe 403
+  const forbidden = await fetch(`${base}/salas/DONO-01/participantes/u1`, {
+    method: "DELETE",
+    headers: { "X-Requester-Id": "u2" },
+  });
+  assert.equal(forbidden.status, 403);
+
+  // Dono tentando remover a si mesmo recebe 400
+  const selfKick = await fetch(`${base}/salas/DONO-01/participantes/u1`, {
+    method: "DELETE",
+    headers: { "X-Requester-Id": "u1" },
+  });
+  assert.equal(selfKick.status, 400);
+
+  // Dono removendo u2 recebe 200
+  const ok = await fetch(`${base}/salas/DONO-01/participantes/u2`, {
+    method: "DELETE",
+    headers: { "X-Requester-Id": "u1" },
+  });
+  assert.equal(ok.status, 200);
+  const remaining = await (await fetch(`${base}/salas/DONO-01/participantes`)).json();
+  assert.equal(Object.keys(remaining).length, 1);
+  assert.ok(remaining.u1);
 });

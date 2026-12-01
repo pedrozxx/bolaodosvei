@@ -133,11 +133,18 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             refreshChat()
         }
         viewModelScope.launch {
-            val update = repository.checkLatestRelease("1.1.0")
+            val update = repository.checkLatestRelease(installedAppVersion())
             if (update != null) {
                 _uiState.update { it.copy(availableUpdate = update) }
             }
         }
+    }
+
+    private fun installedAppVersion(): String = try {
+        val app = getApplication<Application>()
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "1.0.0"
+    } catch (_: Exception) {
+        "1.0.0"
     }
 
     private fun buildRoomStatusText(roomCode: String, hasServer: Boolean, count: Int?): String {
@@ -403,6 +410,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     val merged = remoteList.toMutableList()
                     val me = cur.currentUser
                     if (me != null && merged.none { it.id == me.id }) {
+                        val nowMs = System.currentTimeMillis()
                         merged.add(
                             FriendBolao(
                                 id = me.id,
@@ -416,17 +424,48 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                                 equippedTitle = ShopCatalog.findById(cur.shopState.equippedTitleId)?.badgeText,
                                 avatarPhotoBase64 = repository.encodeAvatarThumbnailBase64(me.avatarImagePath),
                                 weeklyPoints = cur.userWeeklyPoints,
-                                weekId = repository.currentIsoWeekId()
+                                weekId = repository.currentIsoWeekId(),
+                                joinedAt = repository.getOrCreateRoomJoinedAt(room, me.id),
+                                lastActiveAt = nowMs
                             )
                         )
                     }
+                    val ownerId = resolveRoomOwnerId(merged)
+                    val withOwner = merged.map { it.copy(isRoomOwner = it.id == ownerId) }
                     cur.copy(
-                        participants = merged,
-                        roomSyncStatus = buildRoomStatusText(room, true, merged.size)
+                        participants = withOwner,
+                        roomSyncStatus = buildRoomStatusText(room, true, withOwner.size)
                     )
                 } else {
                     cur.copy(roomSyncStatus = "Sem conexão com o servidor da sala $room. Tente novamente.")
                 }
+            }
+        }
+    }
+
+    fun removeParticipantFromRoom(targetUserId: String, targetName: String) {
+        val state = _uiState.value
+        val me = state.currentUser ?: return
+        val room = state.roomState.roomCode
+        if (room.isBlank() || targetUserId == me.id) return
+
+        if (resolveRoomOwnerId(state.participants) != me.id) {
+            showBanner("Apenas o dono da sala pode remover participantes.")
+            return
+        }
+
+        viewModelScope.launch {
+            val removed = repository.removeParticipantFromRoom(room, targetUserId, me.id)
+            if (removed) {
+                _uiState.update { cur ->
+                    val remaining = cur.participants.filterNot { it.id == targetUserId }
+                    val ownerId = resolveRoomOwnerId(remaining)
+                    cur.copy(participants = remaining.map { it.copy(isRoomOwner = it.id == ownerId) })
+                }
+                showBanner("$targetName foi removido da sala.")
+                syncRoomNow()
+            } else {
+                showBanner("Não foi possível remover $targetName. Tente novamente.")
             }
         }
     }

@@ -1,15 +1,18 @@
 package com.bolaodosvei.app
 
+import com.bolaodosvei.app.model.FriendBolao
 import com.bolaodosvei.app.model.League
 import com.bolaodosvei.app.model.Match
 import com.bolaodosvei.app.model.MatchStatus
 import com.bolaodosvei.app.model.Prediction
+import com.bolaodosvei.app.model.ROOM_OWNER_INACTIVITY_LIMIT_MS
 import com.bolaodosvei.app.model.StandingRow
 import com.bolaodosvei.app.model.TeamInfo
 import com.bolaodosvei.app.model.calculatePredictionPoints
 import com.bolaodosvei.app.model.computeMatchOracle
 import com.bolaodosvei.app.model.isNewerVersion
 import com.bolaodosvei.app.model.isValidEmail
+import com.bolaodosvei.app.model.resolveRoomOwnerId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -131,5 +134,29 @@ class BolaoCoreTest {
         assertFalse(isValidEmail("teste@teste.teste"))
         assertFalse(isValidEmail("user@fake.com"))
         assertFalse(isValidEmail("@gmail.com"))
+    }
+
+    @Test
+    fun resolveRoomOwnerId_transfersAfterThreeDaysOfInactivity() {
+        val dayMs = 24L * 60 * 60 * 1000
+        val now = 1_700_000_000_000L
+
+        val oldest = FriendBolao("u1", "Primeiro", "", 0xFF00C853, emptyMap(), joinedAt = now - 6 * dayMs, lastActiveAt = now - 1 * dayMs)
+        val second = FriendBolao("u2", "Segundo", "", 0xFF3B82F6, emptyMap(), joinedAt = now - 4 * dayMs, lastActiveAt = now)
+        val third = FriendBolao("u3", "Terceiro", "", 0xFFEF4444, emptyMap(), joinedAt = now - 2 * dayMs, lastActiveAt = now)
+
+        assertEquals("u1", resolveRoomOwnerId(listOf(second, oldest, third), now))
+
+        // Oldest inactive for > 3 days -> transfers to second oldest active member
+        val inactiveOldest = oldest.copy(lastActiveAt = now - ROOM_OWNER_INACTIVITY_LIMIT_MS - 1000L)
+        assertEquals("u2", resolveRoomOwnerId(listOf(third, inactiveOldest, second), now))
+
+        // All inactive -> falls back to oldest member
+        val allInactive = listOf(
+            inactiveOldest,
+            second.copy(lastActiveAt = now - ROOM_OWNER_INACTIVITY_LIMIT_MS - 5000L),
+            third.copy(lastActiveAt = now - ROOM_OWNER_INACTIVITY_LIMIT_MS - 2000L)
+        )
+        assertEquals("u1", resolveRoomOwnerId(allInactive, now))
     }
 }

@@ -14,7 +14,28 @@ const DEFAULT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const DEFAULT_CHAT_COOLDOWN_MS = 2 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
 const DEFAULT_MAX_PARTICIPANTS_PER_ROOM = 100;
+const OWNER_INACTIVITY_LIMIT_MS = 3 * 24 * 60 * 60 * 1000;
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function resolveRoomOwnerId(participantsMap, now = Date.now(), inactivityLimitMs = OWNER_INACTIVITY_LIMIT_MS) {
+  if (!isPlainObject(participantsMap)) return null;
+  const entries = Object.entries(participantsMap)
+    .filter(([uid, data]) => !isReservedKey(uid) && isPlainObject(data))
+    .map(([uid, data]) => {
+      const updatedAt = typeof data.updatedAt === "number" ? data.updatedAt : 0;
+      const joinedAt = typeof data.joinedAt === "number" && data.joinedAt > 0
+        ? data.joinedAt
+        : (updatedAt > 0 ? updatedAt : Number.MAX_SAFE_INTEGER);
+      const lastActiveAt = typeof data.lastActiveAt === "number" && data.lastActiveAt > 0
+        ? data.lastActiveAt
+        : updatedAt;
+      return { id: uid, joinedAt, lastActiveAt };
+    });
+  if (entries.length === 0) return null;
+  entries.sort((a, b) => (a.joinedAt !== b.joinedAt ? a.joinedAt - b.joinedAt : a.id.localeCompare(b.id)));
+  const active = entries.find((m) => m.lastActiveAt <= 0 || (now - m.lastActiveAt) <= inactivityLimitMs);
+  return (active || entries[0]).id;
+}
 
 function isReservedKey(key) {
   return RESERVED_KEYS.has(key) || RESERVED_KEYS.has(key.toLowerCase());
@@ -225,8 +246,8 @@ function createAppServer(options = {}) {
 
   async function handleRequest(req, res) {
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Room-Pin");
+    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Room-Pin, X-Requester-Id");
     res.setHeader("Content-Type", "application/json; charset=utf-8");
 
     if (req.method === "OPTIONS") {
@@ -312,7 +333,16 @@ function createAppServer(options = {}) {
       }
 
       const previousParticipant = isExistingParticipant ? roomEntry.participantes[userId] : undefined;
-      roomEntry.participantes[userId] = payload;
+      const nextParticipant = { ...payload };
+      if (isPlainObject(previousParticipant) && typeof previousParticipant.joinedAt === "number" && previousParticipant.joinedAt > 0) {
+        nextParticipant.joinedAt = previousParticipant.joinedAt;
+      } else if (typeof payload.joinedAt === "number" && payload.joinedAt > 0) {
+        nextParticipant.joinedAt = payload.joinedAt;
+      }
+      if (typeof payload.lastActiveAt === "number" && payload.lastActiveAt > 0) {
+        nextParticipant.lastActiveAt = payload.lastActiveAt;
+      }
+      roomEntry.participantes[userId] = nextParticipant;
 
       try {
         await saveDb(db);
@@ -330,6 +360,71 @@ function createAppServer(options = {}) {
 
       res.writeHead(200);
       res.end(JSON.stringify({ ok: true, room, userId }));
+      return;
+    }
+
+    // DELETE /salas/:codigo/participantes/:userId(.json)
+    const deleteMatch = urlPath.match(/^\/salas\/([A-Za-z0-9_-]+)\/participantes\/([A-Za-z0-9_-]+)(?:\.json)?$/);
+    if (req.method === "DELETE" && deleteMatch) {
+      const rawRoom = deleteMatch[1];
+      const room = rawRoom.toUpperCase();
+      const userId = deleteMatch[2];
+      if (isReservedKey(rawRoom) || isReservedKey(room) || isReservedKey(userId)) {
+        res.writeHead(400);
+        res.end(JSON.stringify({ error: "Identificador inválido" }));
+        return;
+      }
+
+      const roomEntry = getExistingRoom(room);
+      if (!roomEntry || !isPlainObject(roomEntry.participantes)) {
+        res.writeHead(404);
+        res.end(JSON.stringify({ error: "Sala não encontrada" }));
+        return;
+      }
+      if (!checkRoomPin(roomEntry, req, res)) return;
+
+      if (!Object.prototype.hasOwnProperty.call(roomEntry.participantes, userId)) {
+        res.writeHead(404);
+        res.end(JSON.stringify({ error: "Participante não encontrado" }));
+        return;
+      }
+
+      const rawRequester = req.headers["x-requester-id"];
+      const requesterId = Array.isArray(rawRequester)
+        ? (rawRequester[0] || "").trim()
+        : (typeof rawRequester === "string" ? rawRequester.trim() : "");
+      const ownerId = resolveRoomOwnerId(roomEntry.participantes, Date.now());
+      if (!requesterId || requesterId !== ownerId) {
+        res.writeHead(403);
+        res.end(JSON.stringify({ error: "Apenas o dono da sala pode remover participantes" }));
+        return;
+      }
+      if (requesterId === userId) {
+        res.writeHead(400);
+        res.end(JSON.stringify({ error: "O dono não pode remover a si mesmo" }));
+        return;
+      }
+
+      const removedParticipant = roomEntry.participantes[userId];
+      delete roomEntry.participantes[userId];
+
+      try {
+        await saveDb(db);
+      } catch (saveErr) {
+        console.error("Erro ao salvar banco:", saveErr.message);
+        roomEntry.participantes[userId] = removedParticipant;
+        res.writeHead(500);
+        res.end(JSON.stringify({ error: "Erro ao persistir dados" }));
+        return;
+      }
+
+      res.writeHead(200);
+      res.end(JSON.stringify({
+        ok: true,
+        room,
+        removedUserId: userId,
+        ownerId: resolveRoomOwnerId(roomEntry.participantes, Date.now()),
+      }));
       return;
     }
 
@@ -486,4 +581,5 @@ module.exports = {
   createAppServer,
   hashPin,
   verifyPin,
+  resolveRoomOwnerId,
 };

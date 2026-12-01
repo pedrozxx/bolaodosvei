@@ -176,8 +176,33 @@ data class FriendBolao(
     val equippedTitle: String? = null,
     val avatarPhotoBase64: String? = null,
     val weeklyPoints: Int = 0,
-    val weekId: String = ""
+    val weekId: String = "",
+    val joinedAt: Long = 0L,
+    val lastActiveAt: Long = 0L,
+    val isRoomOwner: Boolean = false
 )
+
+const val ROOM_OWNER_INACTIVITY_LIMIT_MS: Long = 3L * 24 * 60 * 60 * 1000L
+
+/**
+ * Resolves the active owner of a room: the oldest member (by joinedAt) who has been active
+ * within [inactivityLimitMs] (default 3 days), falling back to the oldest member if all are inactive.
+ */
+fun resolveRoomOwnerId(
+    participants: List<FriendBolao>,
+    nowMillis: Long = System.currentTimeMillis(),
+    inactivityLimitMs: Long = ROOM_OWNER_INACTIVITY_LIMIT_MS
+): String? {
+    if (participants.isEmpty()) return null
+    val ordered = participants.sortedWith(
+        compareBy<FriendBolao> { if (it.joinedAt > 0L) it.joinedAt else Long.MAX_VALUE }
+            .thenBy { it.id }
+    )
+    val activeOwner = ordered.firstOrNull { member ->
+        member.lastActiveAt <= 0L || (nowMillis - member.lastActiveAt) <= inactivityLimitMs
+    }
+    return (activeOwner ?: ordered.first()).id
+}
 
 data class RoomState(
     val roomCode: String = ""

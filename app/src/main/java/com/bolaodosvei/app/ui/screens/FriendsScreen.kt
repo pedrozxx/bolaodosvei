@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MeetingRoom
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -61,7 +62,8 @@ fun FriendsScreen(
     currentWeekLabel: String = "",
     lastWeekResult: LastWeekResult? = null,
     roomPin: String = "",
-    onSetRoomPin: (String) -> Unit = {}
+    onSetRoomPin: (String) -> Unit = {},
+    onRemoveParticipant: (userId: String, name: String) -> Unit = { _, _ -> }
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
@@ -72,6 +74,12 @@ fun FriendsScreen(
     var codeInput by rememberSaveable(roomState.roomCode) { mutableStateOf(roomState.roomCode) }
     var pinInput by rememberSaveable(roomPin) { mutableStateOf(roomPin) }
     var duelFriend by remember { mutableStateOf<FriendBolao?>(null) }
+    var kickTarget by remember { mutableStateOf<FriendBolao?>(null) }
+
+    val ownerEntry = remember(participants) {
+        participants.firstOrNull { it.isRoomOwner }
+    }
+    val isCurrentUserOwner = ownerEntry?.isCurrentUser == true
 
     val ranked = remember(participants, matches) {
         participants.map { person ->
@@ -101,6 +109,36 @@ fun FriendsScreen(
                 onDismiss = { duelFriend = null }
             )
         }
+    }
+
+    kickTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { kickTarget = null },
+            containerColor = activeTheme.surfaceColor,
+            titleContentColor = activeTheme.textPrimaryColor,
+            textContentColor = activeTheme.textSecondaryColor,
+            title = { Text("Remover da sala", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Tem certeza que deseja remover ${target.name} da sala ${roomState.roomCode}?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRemoveParticipant(target.id, target.name)
+                        kickTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
+                    shape = CircleShape
+                ) {
+                    Text("Remover", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { kickTarget = null }) {
+                    Text("Cancelar", color = activeTheme.textSecondaryColor)
+                }
+            }
+        )
     }
 
     LazyColumn(
@@ -431,18 +469,26 @@ fun FriendsScreen(
 
         // Ranking Header
         item(key = "ranking_title", contentType = "ranking_title") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 2.dp, start = 4.dp)
-            ) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(17.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Ranking Semanal (${ranked.size} participante${if (ranked.size == 1) "" else "s"})",
-                    color = activeTheme.textPrimaryColor,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            Column(modifier = Modifier.padding(top = 2.dp, start = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Ranking Semanal (${ranked.size} participante${if (ranked.size == 1) "" else "s"})",
+                        color = activeTheme.textPrimaryColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (roomState.isInRoom && ownerEntry != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Dono da sala: ${ownerEntry.name} • Transfere após 3 dias inativo",
+                        color = GoldAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
@@ -529,8 +575,25 @@ fun FriendsScreen(
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    if (person.isRoomOwner) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = GoldAccent.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f))
+                                        ) {
+                                            Text(
+                                                text = "DONO",
+                                                color = GoldAccent,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
                                     if (!person.equippedTitle.isNullOrBlank()) {
                                         Surface(
                                             shape = CircleShape,
@@ -578,6 +641,19 @@ fun FriendsScreen(
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Black,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (isCurrentUserOwner && !person.isCurrentUser && roomState.isInRoom) {
+                                IconButton(
+                                    onClick = { kickTarget = person },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PersonRemove,
+                                        contentDescription = "Remover ${person.name} da sala",
+                                        tint = LiveRed,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }

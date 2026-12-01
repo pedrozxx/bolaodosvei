@@ -368,7 +368,10 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     onJoinRoom = { code -> viewModel.joinRoom(code) },
                                     onCreateRoom = { viewModel.createNewRoom() },
                                     onLeaveRoom = { viewModel.leaveRoom() },
-                                    onSyncNow = { viewModel.syncRoomNow() }
+                                    onSyncNow = { viewModel.syncRoomNow() },
+                                    onRemoveParticipant = { uid, name ->
+                                        viewModel.removeParticipantFromRoom(uid, name)
+                                    }
                                 )
                                 GroupSubTab.PERFIL -> ProfileAndNotificationsScreen(
                                     user = user,

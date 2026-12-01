@@ -548,6 +548,16 @@ class AppRepository(context: Context) {
     private fun syncSuffix(baseUrl: String): String =
         if (baseUrl.contains("firebaseio.com", ignoreCase = true)) ".json" else ""
 
+    fun getOrCreateRoomJoinedAt(roomCode: String, userId: String): Long {
+        val cleanRoom = roomCode.trim().uppercase()
+        val key = "room_joined_at_${cleanRoom}_$userId"
+        val existing = prefs.getLong(key, 0L)
+        if (existing > 0L) return existing
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong(key, now).apply()
+        return now
+    }
+
     suspend fun pushUserBolaoToRoom(
         roomCode: String,
         user: UserAccount,
@@ -573,6 +583,8 @@ class AppRepository(context: Context) {
             })
         }
 
+        val now = System.currentTimeMillis()
+        val joinedAt = getOrCreateRoomJoinedAt(room, user.id)
         val payload = JSONObject().apply {
             put("id", user.id)
             put("name", user.name)
@@ -583,7 +595,9 @@ class AppRepository(context: Context) {
             if (!avatarPhotoBase64.isNullOrBlank()) put("avatarPhotoBase64", avatarPhotoBase64)
             put("weeklyPoints", weeklyPoints)
             put("weekId", weekId)
-            put("updatedAt", System.currentTimeMillis())
+            put("joinedAt", joinedAt)
+            put("lastActiveAt", now)
+            put("updatedAt", now)
             put("predictions", predsObj)
         }
 
@@ -646,6 +660,9 @@ class AppRepository(context: Context) {
                 }
                 val isMe = uid == currentUserId
                 val rawName = obj.optString("name", "Participante")
+                val updatedAt = obj.optLong("updatedAt", 0L)
+                val joinedAt = obj.optLong("joinedAt", updatedAt)
+                val lastActiveAt = obj.optLong("lastActiveAt", updatedAt)
                 list.add(
                     FriendBolao(
                         id = uid,
@@ -658,13 +675,45 @@ class AppRepository(context: Context) {
                         equippedTitle = obj.optString("equippedTitle", "").takeIf { it.isNotBlank() },
                         avatarPhotoBase64 = obj.optString("avatarPhotoBase64", "").takeIf { it.isNotBlank() },
                         weeklyPoints = obj.optInt("weeklyPoints", 0),
-                        weekId = obj.optString("weekId", "")
+                        weekId = obj.optString("weekId", ""),
+                        joinedAt = joinedAt,
+                        lastActiveAt = lastActiveAt
                     )
                 )
             }
-            list
+            val ownerId = resolveRoomOwnerId(list)
+            list.map { it.copy(isRoomOwner = it.id == ownerId) }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    suspend fun removeParticipantFromRoom(
+        roomCode: String,
+        targetUserId: String,
+        requesterId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val baseUrl = AppConfig.SYNC_BASE_URL.trim().trimEnd('/')
+        val room = roomCode.trim().uppercase()
+        if (!baseUrl.startsWith("http") || room.isEmpty() || targetUserId.isBlank() || requesterId.isBlank()) {
+            return@withContext false
+        }
+        val endpoint = "$baseUrl/salas/$room/participantes/$targetUserId${syncSuffix(baseUrl)}"
+        var conn: HttpURLConnection? = null
+        return@withContext try {
+            val pin = loadRoomPin()
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "DELETE"
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("X-Requester-Id", requesterId)
+                if (pin.isNotBlank()) setRequestProperty("X-Room-Pin", pin)
+            }
+            conn.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -697,7 +746,8 @@ class AppRepository(context: Context) {
                 )
             )
         }
-        return list
+        val ownerId = resolveRoomOwnerId(list)
+        return list.map { it.copy(isRoomOwner = it.id == ownerId) }
     }
 
     // --- Notification Settings ---

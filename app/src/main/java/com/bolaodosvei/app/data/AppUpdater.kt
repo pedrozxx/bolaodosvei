@@ -22,12 +22,18 @@ object AppUpdater {
             val outFile = File(context.cacheDir, "BolaoDosVei-update.apk")
             if (outFile.exists()) outFile.delete()
 
+            val appVersion = try {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+            } catch (_: Exception) {
+                "1.0.0"
+            }
+
             conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "BolaoDosVei/1.2.1")
+                setRequestProperty("User-Agent", "BolaoDosVei/$appVersion")
             }
 
             val code = conn.responseCode
