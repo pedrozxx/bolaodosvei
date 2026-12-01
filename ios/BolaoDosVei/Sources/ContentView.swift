@@ -344,8 +344,10 @@ private struct SettingsSheet: View {
                     }
 
                     Button {
-                        viewModel.updateProfile(name: trimmedName, colorHex: colorHex, favoriteLeague: league)
-                        dismiss()
+                        // Fecha só se salvou: se der erro, a edição continua na tela com o aviso.
+                        if viewModel.updateProfile(name: trimmedName, colorHex: colorHex, favoriteLeague: league) {
+                            dismiss()
+                        }
                     } label: {
                         Text("Salvar perfil")
                             .font(.headline)
