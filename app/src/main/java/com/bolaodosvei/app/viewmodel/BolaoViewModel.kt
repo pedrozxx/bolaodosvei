@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class BolaoUiState(
     val currentUser: UserAccount? = null,
+    /** Mensagens minhas que não chegaram à sala: o chat mostra "não enviada · toque para reenviar". */
+    val chatFailedIds: Set<String> = emptySet(),
     /** A última busca na ESPN não teve resposta nenhuma: a lista na tela é a anterior (ou vazia). */
     val espnOffline: Boolean = false,
     val matches: List<Match> = emptyList(),
@@ -73,6 +75,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
+    /** Envios do meu bolão: só o mais novo decide se ficou pendente (ver pushMyBolao). */
+    private var bolaoPushGen = 0
+    /** Mensagens minhas que ainda não chegaram à sala (enviando ou falharam): ficam na conversa até chegar. */
+    private val chatOutbox = mutableMapOf<String, ChatMessage>()
+    /** Buscas do chat: a resposta de uma busca mais velha que a última aplicada é descartada. */
+    private var chatFetchStarted = 0
+    private var chatFetchApplied = 0
     private var chatPollingJob: Job? = null
     private val goalEventIdCounter = AtomicLong(System.currentTimeMillis())
 
@@ -296,26 +305,20 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     fun joinRoom(rawCode: String) {
         val clean = repository.saveRoomCode(rawCode)
         val hasServer = repository.hasSyncServer()
+        // O que não chegou à sala antiga fica para trás; a pendência do bolão passa a ser a da sala nova.
+        chatOutbox.clear()
+        if (clean.isEmpty()) repository.roomPushPending = false
         _uiState.update {
             it.copy(
                 roomState = RoomState(clean),
                 roomSyncStatus = buildRoomStatusText(clean, hasServer, null),
-                chatMessages = repository.loadLocalChat(clean, it.currentUser?.id)
+                chatMessages = repository.loadLocalChat(clean, it.currentUser?.id),
+                chatFailedIds = emptySet()
             )
         }
         viewModelScope.launch {
             if (clean.isNotEmpty()) {
-                val snap = _uiState.value
-                val user = snap.currentUser
-                if (user != null && hasServer) {
-                    repository.pushUserBolaoToRoom(
-                        clean,
-                        user,
-                        snap.userPredictions,
-                        snap.shopState.equippedFrameId,
-                        ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText
-                    )
-                }
+                if (hasServer) pushMyBolao(clean)
                 syncRoomNow()
                 refreshChat()
                 showBanner("Você entrou na sala $clean")
@@ -385,6 +388,27 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+
+    /**
+     * Manda meus palpites e cosméticos para a sala. Se falhar, fica pendente (gravado, vale também depois de
+     * fechar o app) e o syncRoomNow reenvia.
+     */
+    private suspend fun pushMyBolao(room: String): Boolean {
+        val snap = _uiState.value
+        val user = snap.currentUser ?: return false
+        val gen = ++bolaoPushGen
+        val ok = repository.pushUserBolaoToRoom(
+            room,
+            user,
+            snap.userPredictions,
+            snap.shopState.equippedFrameId,
+            ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText,
+            snap.userWeeklyPoints // ranking semanal (main): o reenvio manda o mesmo número
+        )
+        // Só o envio mais novo decide: um velho que termina com sucesso depois de um novo que falhou
+        // apagaria a pendência, e a sala ficaria com os palpites velhos.
+        if (gen == bolaoPushGen) repository.roomPushPending = !ok
+        return ok
     }
 
     fun syncRoomNow() {
@@ -408,6 +432,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            if (repository.roomPushPending) pushMyBolao(room)
             val remoteList = repository.fetchRoomParticipants(room, state.currentUser?.id)
             _uiState.update { cur ->
                 if (cur.roomState.roomCode != room) return@update cur
@@ -789,6 +814,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     // --- Chat / Bate-Papo ---
 
     fun refreshChat() {
+        val gen = ++chatFetchStarted
         viewModelScope.launch {
             val state = _uiState.value
             val room = state.roomState.roomCode
@@ -801,12 +827,16 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val remote = repository.fetchRoomChat(room, userId)
-            if (remote != null) {
+            // Resposta velha (uma busca começada depois já foi aplicada) não some com a mensagem que acabou de chegar.
+            if (remote != null && gen > chatFetchApplied) {
+                chatFetchApplied = gen
                 repository.saveLocalChat(room, remote)
                 _uiState.update { cur ->
                     if (cur.roomState.roomCode != room) return@update cur
                     cur.copy(
-                        chatMessages = remote.map { it.copy(isCurrentUser = it.senderId == cur.currentUser?.id) }
+                        // As minhas que ainda não chegaram continuam na conversa; a cópia do servidor vence pelo id.
+                        chatMessages = (remote + chatOutbox.values).recentUniqueChat()
+                            .map { it.copy(isCurrentUser = it.senderId == cur.currentUser?.id) }
                     )
                 }
             }
@@ -832,8 +862,10 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             timestampMillis = System.currentTimeMillis(),
             isCurrentUser = true
         )
+        val serverRoom = room.isNotBlank() && repository.hasSyncServer()
         val updatedList = (state.chatMessages + msg).takeLast(100)
-        repository.saveLocalChat(room, updatedList)
+        // Na sala com servidor, a cópia local só guarda o que o servidor confirmou (chega pelo refreshChat).
+        if (!serverRoom) repository.saveLocalChat(room, updatedList)
         repository.markChatSentToday(user.id)
         _uiState.update { cur ->
             cur.copy(
@@ -842,12 +874,35 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        if (room.isNotBlank() && repository.hasSyncServer()) {
-            viewModelScope.launch {
-                val ok = repository.pushRoomChatMessage(room, msg)
-                if (ok) refreshChat()
+        if (serverRoom) {
+            chatOutbox[msg.id] = msg
+            deliverChat(room, msg)
+        }
+    }
+
+    /**
+     * Manda uma mensagem do outbox. Se falhar, ela fica na conversa marcada "não enviada" e o toque reenvia
+     * com o mesmo id: se a primeira tiver chegado sem resposta, o id repetido vira uma mensagem só.
+     */
+    private fun deliverChat(room: String, msg: ChatMessage) {
+        _uiState.update { it.copy(chatFailedIds = it.chatFailedIds - msg.id) }
+        viewModelScope.launch {
+            val ok = repository.pushRoomChatMessage(room, msg)
+            if (_uiState.value.roomState.roomCode != room) return@launch // trocou de sala: o outbox já foi esvaziado
+            if (ok) {
+                chatOutbox.remove(msg.id)
+                refreshChat()
+            } else {
+                _uiState.update { it.copy(chatFailedIds = it.chatFailedIds + msg.id) }
+                showBanner("Mensagem não enviada: sem conexão com a sala. Toque nela para reenviar.")
             }
         }
+    }
+
+    fun retryChatMessage(id: String) {
+        if (id !in _uiState.value.chatFailedIds) return // já está sendo enviada
+        val msg = chatOutbox[id] ?: return
+        deliverChat(_uiState.value.roomState.roomCode, msg)
     }
 
     fun sendQuickReaction(reactionText: String) {
@@ -943,17 +998,10 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         viewModelScope.launch {
-            val snap = _uiState.value
-            val room = snap.roomState.roomCode
+            val room = _uiState.value.roomState.roomCode
             if (room.isNotBlank() && repository.hasSyncServer()) {
-                val ok = repository.pushUserBolaoToRoom(
-                    room,
-                    user,
-                    updatedPreds,
-                    snap.shopState.equippedFrameId,
-                    ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText
-                )
-                if (ok) syncRoomNow()
+                if (pushMyBolao(room)) syncRoomNow()
+                else showBanner("Palpite salvo no celular, mas não chegou à sala (sem conexão). Tento de novo sozinho.")
             }
         }
     }

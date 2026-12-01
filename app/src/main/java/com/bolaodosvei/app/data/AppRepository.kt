@@ -1111,6 +1111,11 @@ class AppRepository(context: Context) {
     fun hasSentChatToday(userId: String): Boolean =
         prefs.getBoolean("chat_sent_${userId}_${todayDateKey()}", false)
 
+    /** O último envio do meu bolão para a sala falhou: gravado para reenviar também depois de fechar o app. */
+    var roomPushPending: Boolean
+        get() = prefs.getBoolean("room_push_pending", false)
+        set(value) = prefs.edit().putBoolean("room_push_pending", value).apply()
+
     fun markChatSentToday(userId: String) {
         prefs.edit().putBoolean("chat_sent_${userId}_${todayDateKey()}", true).apply()
     }

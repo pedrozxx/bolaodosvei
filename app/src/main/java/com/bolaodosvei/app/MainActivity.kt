@@ -321,7 +321,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             roomState = state.roomState,
                             onSendMessage = { text -> viewModel.sendChatMessage(text) },
                             onSendQuickReaction = { reaction -> viewModel.sendQuickReaction(reaction) },
-                            onRefreshChat = { viewModel.refreshChat() }
+                            onRefreshChat = { viewModel.refreshChat() },
+                            failedIds = state.chatFailedIds,
+                            onRetry = { id -> viewModel.retryChatMessage(id) }
                         )
                         MainTab.LOJA -> ShopScreen(
                             user = user,
