@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import UIKit
 
 final class AppRepository {
@@ -189,16 +190,16 @@ final class AppRepository {
         try? fm.createDirectory(at: avatarsDir, withIntermediateDirectories: true)
 
         // Reduz para 512 px e grava em JPEG: antes ia o arquivo original (vários MB, às vezes HEIC),
-        // carregado inteiro a cada avatar na tela.
-        guard let image = UIImage(data: imageData) else { return nil }
-        let scale = min(1, 512 / max(image.size.width, image.size.height, 1))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let jpeg = resized.jpegData(compressionQuality: 0.88) else { return nil }
+        // carregado inteiro a cada avatar na tela. O ImageIO gera a miniatura direto do arquivo, sem abrir a
+        // foto inteira na memória (uma de 48 MP passaria de 190 MB), e já aplica a orientação da câmera.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 512
+        ]
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.88) else { return nil }
 
         let fileName = "avatar_\(userId)_\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
         do {

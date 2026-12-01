@@ -3,6 +3,8 @@ package com.bolaodosvei.app.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import com.bolaodosvei.app.model.*
@@ -14,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
@@ -425,12 +428,29 @@ class AppRepository(context: Context) {
             } else {
                 decoded
             }
+            // A câmera grava deitado e põe a orientação no EXIF, que o BitmapFactory ignora: foto em pé saía
+            // deitada (o iOS já respeitava). android.media.ExifInterface lê de InputStream desde a API 24.
+            val degrees = runCatching {
+                when (ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+                )) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            }.getOrDefault(0f)
+            val upright = if (degrees == 0f) finalBitmap else Bitmap.createBitmap(
+                finalBitmap, 0, 0, finalBitmap.width, finalBitmap.height,
+                Matrix().apply { postRotate(degrees) }, true
+            )
             val dir = File(appContext.filesDir, "avatars").apply { mkdirs() }
             val outFile = File(dir, "avatar_${userId}_${System.currentTimeMillis()}.jpg")
             FileOutputStream(outFile).use { fos ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+                upright.compress(Bitmap.CompressFormat.JPEG, 88, fos)
             }
             if (finalBitmap !== decoded) decoded.recycle()
+            if (upright !== finalBitmap) upright.recycle()
             finalBitmap.recycle()
             outFile.absolutePath
         } catch (_: Exception) {

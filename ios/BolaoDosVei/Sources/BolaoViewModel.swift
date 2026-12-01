@@ -277,16 +277,23 @@ final class BolaoViewModel: ObservableObject {
 
     func saveAvatarPhoto(data: Data) {
         guard let user = currentUser else { return }
-        guard let path = repository.saveProfilePhotoData(userId: user.id, imageData: data),
-              let updated = repository.updateUserAvatarPhoto(userId: user.id, photoPath: path) else {
-            showBanner("Não foi possível salvar a foto.")
-            return
-        }
-        currentUser = updated
-        rebuildFriendsAndStats()
-        showBanner("Foto de perfil atualizada!")
-        if !roomCode.isEmpty {
-            Task { await syncRoom() }
+        let repository = self.repository
+        Task {
+            // Reduzir a foto é trabalho pesado: fora da thread principal, para a tela não travar.
+            let path = await Task.detached(priority: .userInitiated) {
+                repository.saveProfilePhotoData(userId: user.id, imageData: data)
+            }.value
+            guard let path, let updated = repository.updateUserAvatarPhoto(userId: user.id, photoPath: path) else {
+                showBanner("Não foi possível salvar a foto.")
+                return
+            }
+            currentUser = updated
+            rebuildFriendsAndStats()
+            showBanner("Foto de perfil atualizada!")
+            // A foto também vai para a sala (aparece no ranking), como na main
+            if !roomCode.isEmpty {
+                await syncRoom()
+            }
         }
     }
 
