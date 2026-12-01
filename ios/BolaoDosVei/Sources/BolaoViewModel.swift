@@ -334,11 +334,17 @@ final class BolaoViewModel: ObservableObject {
         var updated = predictions
         let targetDayOffset = allKnown.first(where: { $0.id == matchId })?.dayOffset ?? 0
         let finalJoker = isJoker ?? (updated[matchId]?.isJoker ?? false)
+        let sameDay = allKnown.filter { $0.dayOffset == targetDayOffset }
+        if finalJoker, lockedJokerOfDay(targetId: matchId, sameDay: sameDay, predictions: updated) != nil {
+            showBanner("Seu Coringa de hoje já está num jogo que começou: ele não muda mais de lugar.")
+            return
+        }
 
         if finalJoker {
+            // Enforce max 1 Coringa 2x per dayOffset. Só jogos conhecidos do mesmo dia, como no Android: jogo fora
+            // da lista (de dias passados) contava como "hoje" e perdia o Coringa que já tinha pago.
             for (otherId, otherPred) in updated where otherId != matchId && otherPred.isJoker {
-                let otherDay = allKnown.first(where: { $0.id == otherId })?.dayOffset ?? 0
-                if otherDay == targetDayOffset {
+                if sameDay.contains(where: { $0.id == otherId }) {
                     updated[otherId] = Prediction(
                         matchId: otherId,
                         homeScore: otherPred.homeScore,
@@ -387,6 +393,7 @@ final class BolaoViewModel: ObservableObject {
             awayScore: existing?.awayScore ?? 0,
             isJoker: nextJoker
         )
+        guard predictions[matchId]?.isJoker == nextJoker else { return } // recusado: o aviso já saiu
         showBanner(nextJoker ? "Coringa 2x ativado neste jogo!" : "Coringa 2x removido.")
     }
 

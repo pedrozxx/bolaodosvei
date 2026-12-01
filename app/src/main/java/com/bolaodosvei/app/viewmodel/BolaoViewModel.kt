@@ -896,7 +896,12 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         // null = só o placar mudou: mantém o Coringa que já estava no palpite (igual ao iOS)
         val finalJoker = isJoker ?: stateSnap.userPredictions[matchId]?.isJoker ?: false
         val targetDayOffset = targetMatch?.dayOffset ?: 0
-        val sameDayIds = allKnownMatches.filter { it.dayOffset == targetDayOffset }.map { it.id }.toSet()
+        val sameDayMatches = allKnownMatches.filter { it.dayOffset == targetDayOffset }
+        if (finalJoker && lockedJokerOfDay(matchId, sameDayMatches, stateSnap.userPredictions) != null) {
+            showBanner("Seu Coringa de hoje já está num jogo que começou: ele não muda mais de lugar.")
+            return
+        }
+        val sameDayIds = sameDayMatches.map { it.id }.toSet()
 
         val updatedPreds = stateSnap.userPredictions.toMutableMap().apply {
             if (finalJoker) {

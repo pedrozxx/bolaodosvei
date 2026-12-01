@@ -493,6 +493,18 @@ fun isNewerVersion(latest: String, current: String): Boolean {
 fun isPredictionLocked(match: Match, nowMillis: Long = System.currentTimeMillis()): Boolean =
     match.status != MatchStatus.SCHEDULED || (match.kickoffEpochMillis > 0 && nowMillis >= match.kickoffEpochMillis)
 
+/**
+ * Coringa é um por dia. Se o do dia já está num jogo que começou, ele não muda de lugar: aquele jogo pode já ter
+ * pago o 2x na loja (o crédito não volta atrás), e pôr o Coringa em outro jogo do dia pagaria duas vezes.
+ * Devolve o jogo que segura o Coringa, ou null se ele pode ir para [targetId]. Igual em Models.swift.
+ */
+fun lockedJokerOfDay(
+    targetId: String,
+    sameDay: List<Match>,
+    predictions: Map<String, Prediction>,
+    nowMillis: Long = System.currentTimeMillis()
+): Match? = sameDay.firstOrNull { it.id != targetId && predictions[it.id]?.isJoker == true && isPredictionLocked(it, nowMillis) }
+
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     if (prediction == null || match.status == MatchStatus.SCHEDULED) return 0
     val base = if (prediction.homeScore == match.homeScore && prediction.awayScore == match.awayScore) {
