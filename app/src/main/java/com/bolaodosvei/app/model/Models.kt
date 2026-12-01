@@ -228,6 +228,31 @@ data class GoalEvent(
     val minute: Int
 )
 
+/** Em segundo plano, a lista de jogos nunca fica mais velha que isto (é só ela que revela os jogos do dia novo). */
+const val BACKGROUND_MAX_DATA_AGE_MS = 30 * 60 * 1000L
+
+/**
+ * Em segundo plano o app consulta a ESPN quando ainda há notificação de "jogo começou" ou de gol para dar
+ * hoje (jogo ao vivo ou por começar hoje, numa liga com notificação ligada) OU quando a última busca que
+ * deu certo tem mais de 30 min. Sem a segunda regra, o laço parava depois do último jogo do dia (ou de
+ * abrir sem rede) e não voltava: no dia seguinte não saía notificação nenhuma.
+ */
+fun shouldPollInBackground(
+    matches: List<Match>,
+    settings: NotificationSettings,
+    lastSuccessMillis: Long,
+    nowMillis: Long
+): Boolean {
+    if (League.entries.none { settings.isEnabled(it) }) return false // nenhuma liga ligada: nada a notificar
+    if (nowMillis - lastSuccessMillis > BACKGROUND_MAX_DATA_AGE_MS) return true
+    return matches.any { m ->
+        settings.isEnabled(m.league) && (
+            m.status == MatchStatus.LIVE || m.status == MatchStatus.HALFTIME ||
+                (m.status == MatchStatus.SCHEDULED && m.dayOffset == 0)
+            )
+    }
+}
+
 data class NotificationSettings(
     val enabledLeagues: Map<League, Boolean> = League.entries.associateWith { true }
 ) {

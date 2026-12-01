@@ -67,6 +67,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
+    /** Com o app em segundo plano o laço não sincroniza a sala nem o chat (ver onAppVisibilityChanged). */
+    private var appInForeground = true
+    /** Hora da última busca na ESPN que deu certo: em segundo plano, dado velho também dispara busca. */
+    private var lastEspnSuccessMillis = 0L
+    private var chatScreenVisible = false
     private var chatPollingJob: Job? = null
     /** Um envio do meu bolão por vez (ver pushMyBolao). */
     private val bolaoPushLock = Mutex()
@@ -197,9 +202,10 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     _uiState.update { it.copy(espnOffline = true) }
-                    syncRoomNow()
+                    if (appInForeground) syncRoomNow()
                     return@launch
                 }
+                lastEspnSuccessMillis = System.currentTimeMillis()
                 val fetchedMatches = allSchedule.filter {
                     it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME
                 }
@@ -237,7 +243,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         userStats = computeUserStats(allSchedule, state.userPredictions)
                     )
                 }
-                syncRoomNow()
+                if (appInForeground) syncRoomNow()
             } finally {
                 _uiState.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
             }
@@ -250,6 +256,17 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 delay(10_000L)
                 tick++
+                if (!appInForeground) {
+                    // Em segundo plano só a ESPN, e só enquanto houver notificação para dar hoje.
+                    val state = _uiState.value
+                    // Sem permissão de notificação, nada a fazer em segundo plano: a volta para o app atualiza.
+                    if (tick % 6 == 0 && notificationsAllowed() &&
+                        shouldPollInBackground(state.matches, state.notificationSettings, lastEspnSuccessMillis, System.currentTimeMillis())
+                    ) {
+                        refreshLiveData()
+                    }
+                    continue
+                }
                 _uiState.update { state ->
                     val hasSimulatedLive = state.matches.any { it.status == MatchStatus.LIVE && !it.isLiveApi }
                     if (!hasSimulatedLive) {
@@ -745,18 +762,41 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setChatScreenVisible(visible: Boolean) {
-        if (visible) {
-            if (chatPollingJob?.isActive == true) return
-            chatPollingJob = viewModelScope.launch {
-                while (true) {
-                    refreshChat()
-                    delay(5_000L)
-                }
-            }
+        chatScreenVisible = visible
+        if (visible && appInForeground) startChatPolling() else stopChatPolling()
+    }
+
+    /**
+     * Chamado pela Activity em onStart/onStop. Ao sair do app, para o chat (consultava a cada 5 s se a aba
+     * do chat ficasse aberta) e a sala; ao voltar, atualiza na hora em vez de esperar o próximo ciclo.
+     */
+    fun onAppVisibilityChanged(foreground: Boolean) {
+        if (foreground == appInForeground) return
+        appInForeground = foreground
+        if (foreground) {
+            refreshLiveData()
+            if (chatScreenVisible) startChatPolling()
         } else {
-            chatPollingJob?.cancel()
-            chatPollingJob = null
+            stopChatPolling()
         }
+    }
+
+    private fun notificationsAllowed(): Boolean =
+        androidx.core.app.NotificationManagerCompat.from(getApplication<Application>()).areNotificationsEnabled()
+
+    private fun startChatPolling() {
+        if (chatPollingJob?.isActive == true) return
+        chatPollingJob = viewModelScope.launch {
+            while (true) {
+                refreshChat()
+                delay(5_000L)
+            }
+        }
+    }
+
+    private fun stopChatPolling() {
+        chatPollingJob?.cancel()
+        chatPollingJob = null
     }
 
     fun selectTheme(themeId: String, themeName: String) {
