@@ -464,12 +464,7 @@ final class BolaoViewModel: ObservableObject {
         chatFetchApplied = gen
         repository.saveLocalChat(roomCode: room, messages: remote)
         // As minhas que ainda não chegaram continuam na conversa; a cópia do servidor vence pelo id.
-        var seen = Set<String>()
-        chatMessages = (remote + chatOutbox.values)
-            .filter { seen.insert($0.id).inserted }
-            .sorted { $0.timestampMillis < $1.timestampMillis }
-            .suffix(100)
-            .map { $0 }
+        chatMessages = (remote + chatOutbox.values).recentUniqueChat()
     }
 
     /// O que não chegou à sala antiga fica para trás ao trocar de sala.

@@ -358,6 +358,16 @@ struct DailyChallenge: Identifiable, Hashable {
 
 // MARK: - Chat
 
+extension Array where Element == ChatMessage {
+    /// Últimas 100 mensagens em ordem, sem id repetido (o ForEach do chat usa o id como identidade). Igual ao
+    /// recentUniqueChat do Android: descarta o id repetido ANTES de ordenar, e fica a primeira cópia na ordem
+    /// em que o servidor guardou, porque o horário vem do cliente e pode ser forjado para passar na frente.
+    func recentUniqueChat() -> [ChatMessage] {
+        var seen = Set<String>()
+        return Array(filter { seen.insert($0.id).inserted }.sorted { $0.timestampMillis < $1.timestampMillis }.suffix(100))
+    }
+}
+
 struct ChatMessage: Identifiable, Codable, Hashable {
     let id: String
     let senderId: String
