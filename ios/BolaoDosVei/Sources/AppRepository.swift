@@ -500,6 +500,12 @@ final class AppRepository {
         defaults.bool(forKey: "chat_sent_\(userId)_\(todayKey())")
     }
 
+    /// O último envio do meu bolão para a sala falhou: gravado para reenviar também depois de fechar o app.
+    var roomPushPending: Bool {
+        get { defaults.bool(forKey: "room_push_pending") }
+        set { defaults.set(newValue, forKey: "room_push_pending") }
+    }
+
     func markChatSentToday(userId: String) {
         defaults.set(true, forKey: "chat_sent_\(userId)_\(todayKey())")
     }

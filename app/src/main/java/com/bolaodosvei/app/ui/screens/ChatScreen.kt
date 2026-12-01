@@ -32,6 +32,7 @@ import com.bolaodosvei.app.model.RoomState
 import com.bolaodosvei.app.ui.components.UserAvatarBadge
 import com.bolaodosvei.app.ui.theme.EmeraldAccent
 import com.bolaodosvei.app.ui.theme.GoldAccent
+import com.bolaodosvei.app.ui.theme.LiveRed
 import com.bolaodosvei.app.ui.theme.LocalBolaoTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,7 +51,9 @@ fun ChatScreen(
     roomState: RoomState,
     onSendMessage: (String) -> Unit,
     onRefreshChat: () -> Unit,
-    onSendQuickReaction: (String) -> Unit = onSendMessage
+    onSendQuickReaction: (String) -> Unit = onSendMessage,
+    failedIds: Set<String> = emptySet(),
+    onRetry: (String) -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
     val haptic = LocalHapticFeedback.current
@@ -198,7 +201,7 @@ fun ChatScreen(
                     key = { it.id },
                     contentType = { "chat_bubble" }
                 ) { msg ->
-                    ChatBubbleItem(message = msg)
+                    ChatBubbleItem(message = msg, failed = msg.id in failedIds, onRetry = { onRetry(msg.id) })
                 }
             }
         }
@@ -287,7 +290,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatBubbleItem(message: ChatMessage) {
+private fun ChatBubbleItem(message: ChatMessage, failed: Boolean = false, onRetry: () -> Unit = {}) {
     val activeTheme = LocalBolaoTheme.current
     val hasFlair = !message.senderFlair.isNullOrBlank()
     val timeText = remember(message.timestampMillis) {
@@ -295,7 +298,9 @@ private fun ChatBubbleItem(message: ChatMessage) {
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (failed) Modifier.clickable(onClickLabel = "Reenviar", onClick = onRetry) else Modifier),
         horizontalArrangement = if (message.isCurrentUser) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom
     ) {
@@ -377,8 +382,13 @@ private fun ChatBubbleItem(message: ChatMessage) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = timeText,
-                    color = activeTheme.textSecondaryColor,
+                    text = if (failed) "não enviada · toque para reenviar" else timeText,
+                    // Vermelho mais escuro no tema claro: o LiveRed não passa de 3,6:1 no fundo branco.
+                    color = when {
+                        !failed -> activeTheme.textSecondaryColor
+                        activeTheme.isLightTheme -> Color(0xFFB91C1C)
+                        else -> LiveRed
+                    },
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.align(Alignment.End)

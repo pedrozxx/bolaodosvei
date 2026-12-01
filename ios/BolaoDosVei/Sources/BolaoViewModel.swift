@@ -37,6 +37,15 @@ final class BolaoViewModel: ObservableObject {
     // Chat
     @Published var chatMessages: [ChatMessage] = []
     @Published var isSendingChat: Bool = false
+    /// Mensagens minhas que não chegaram à sala: o chat mostra "não enviada · toque para reenviar".
+    @Published var chatFailedIds: Set<String> = []
+    /// Mensagens minhas que ainda não chegaram à sala (enviando ou falharam): ficam na conversa até chegar.
+    private var chatOutbox: [String: ChatMessage] = [:]
+    /// Buscas do chat: a resposta de uma busca mais velha que a última aplicada é descartada.
+    private var chatFetchStarted = 0
+    private var chatFetchApplied = 0
+    /// Envios do meu bolão: só o mais novo decide se ficou pendente (ver pushMyBolao).
+    private var bolaoPushGen = 0
     private var chatPollingTask: Task<Void, Never>?
     private var liveUpdateTask: Task<Void, Never>?
     /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
@@ -80,8 +89,8 @@ final class BolaoViewModel: ObservableObject {
                 await syncRoom()
             }
             // Mesmo ritmo do Android (startLiveEngine): sala a cada 30 s, placares a cada 60 s.
-            // Só leitura, como lá: o laço não regrava o participante na sala nem baixa o chat
-            // (o chat tem o próprio polling enquanto a tela está aberta).
+            // Como lá: o laço só regrava o participante na sala quando o último envio falhou (roomPushPending)
+            // e não baixa o chat (o chat tem o próprio polling enquanto a tela está aberta).
             var tick = 0
             while true {
                 do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { break }
@@ -263,15 +272,31 @@ final class BolaoViewModel: ObservableObject {
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
+            let room = roomCode
             Task {
-                _ = await repository.pushUserBolaoToRoom(
-                    roomCode: roomCode,
-                    user: user,
-                    predictions: updated,
-                    shopState: shopState
-                )
+                if !(await pushMyBolao(room: room)) {
+                    showBanner("Palpite salvo no celular, mas não chegou à sala (sem conexão). Tento de novo sozinho.")
+                }
             }
         }
+    }
+
+    /// Manda meus palpites e cosméticos para a sala. Se falhar, fica pendente (gravado, vale também depois de
+    /// fechar o app) e o laço da sala reenvia. Igual ao Android.
+    private func pushMyBolao(room: String) async -> Bool {
+        guard let user = currentUser else { return false }
+        bolaoPushGen += 1
+        let gen = bolaoPushGen
+        let ok = await repository.pushUserBolaoToRoom(
+            roomCode: room,
+            user: user,
+            predictions: predictions,
+            shopState: shopState
+        )
+        // Só o envio mais novo decide: um velho que termina com sucesso depois de um novo que falhou
+        // apagaria a pendência, e a sala ficaria com os palpites velhos.
+        if gen == bolaoPushGen { repository.roomPushPending = !ok }
+        return ok
     }
 
     func toggleJoker(matchId: String) {
@@ -338,8 +363,10 @@ final class BolaoViewModel: ObservableObject {
     func joinOrCreateRoom(_ rawCode: String) {
         let clean = repository.saveRoomCode(rawCode)
         roomCode = clean
+        clearChatOutbox()
         chatMessages = repository.loadLocalChat(roomCode: clean, currentUserId: currentUser?.id)
         if clean.isEmpty {
+            repository.roomPushPending = false
             syncStatusText = nil
             rebuildFriendsAndStats()
             return
@@ -354,6 +381,8 @@ final class BolaoViewModel: ObservableObject {
     func leaveRoom() {
         _ = repository.saveRoomCode("")
         roomCode = ""
+        clearChatOutbox()
+        repository.roomPushPending = false
         syncStatusText = nil
         chatMessages = repository.loadLocalChat(roomCode: "", currentUserId: currentUser?.id)
         rebuildFriendsAndStats()
@@ -363,6 +392,7 @@ final class BolaoViewModel: ObservableObject {
     /// a resposta da sala antiga é descartada (o Android faz o mesmo em syncRoomNow).
     private func refreshRoomParticipants() async {
         let room = roomCode
+        if !room.isEmpty, repository.roomPushPending { _ = await pushMyBolao(room: room) }
         guard !room.isEmpty,
               let fetched = await repository.fetchRoomParticipants(roomCode: room, currentUserId: currentUser?.id),
               room == roomCode else { return }
@@ -376,14 +406,7 @@ final class BolaoViewModel: ObservableObject {
             return
         }
         isSyncingRoom = true
-        if let user = currentUser {
-            _ = await repository.pushUserBolaoToRoom(
-                roomCode: roomCode,
-                user: user,
-                predictions: predictions,
-                shopState: shopState
-            )
-        }
+        _ = await pushMyBolao(room: roomCode)
         if let fetchedFriends = await repository.fetchRoomParticipants(roomCode: roomCode, currentUserId: currentUser?.id) {
             friends = mergeFriendsWithCurrentUser(fetchedFriends)
             syncStatusText = "Sala \(roomCode) sincronizada (\(friends.count) participantes)"
@@ -430,11 +453,29 @@ final class BolaoViewModel: ObservableObject {
     }
 
     func refreshChat() async {
-        guard !roomCode.isEmpty else { return }
-        if let remote = await repository.fetchRoomChat(roomCode: roomCode, currentUserId: currentUser?.id) {
-            chatMessages = remote
-            repository.saveLocalChat(roomCode: roomCode, messages: remote)
-        }
+        let room = roomCode
+        guard !room.isEmpty else { return }
+        chatFetchStarted += 1
+        let gen = chatFetchStarted
+        // Resposta velha (uma busca começada depois já foi aplicada) não some com a mensagem que acabou de
+        // chegar; resposta da sala anterior também não entra.
+        guard let remote = await repository.fetchRoomChat(roomCode: room, currentUserId: currentUser?.id),
+              gen > chatFetchApplied, room == roomCode else { return }
+        chatFetchApplied = gen
+        repository.saveLocalChat(roomCode: room, messages: remote)
+        // As minhas que ainda não chegaram continuam na conversa; a cópia do servidor vence pelo id.
+        var seen = Set<String>()
+        chatMessages = (remote + chatOutbox.values)
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.timestampMillis < $1.timestampMillis }
+            .suffix(100)
+            .map { $0 }
+    }
+
+    /// O que não chegou à sala antiga fica para trás ao trocar de sala.
+    private func clearChatOutbox() {
+        chatOutbox = [:]
+        chatFailedIds = []
     }
 
     func sendChatMessage(_ rawText: String) {
@@ -459,17 +500,39 @@ final class BolaoViewModel: ObservableObject {
         next.append(msg)
         if next.count > 100 { next = Array(next.suffix(100)) }
         chatMessages = next
-        repository.saveLocalChat(roomCode: roomCode, messages: next)
+        // Na sala, a cópia local só guarda o que o servidor confirmou (chega pelo refreshChat).
+        if roomCode.isEmpty { repository.saveLocalChat(roomCode: roomCode, messages: next) }
         repository.markChatSentToday(userId: user.id)
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
-            isSendingChat = true
-            Task {
-                _ = await repository.pushRoomChatMessage(roomCode: roomCode, message: msg)
-                isSendingChat = false
+            chatOutbox[msg.id] = msg
+            deliverChat(msg, room: roomCode)
+        }
+    }
+
+    /// Manda uma mensagem do outbox. Se falhar, ela fica na conversa marcada "não enviada" e o toque reenvia
+    /// com o mesmo id: se a primeira tiver chegado sem resposta, o id repetido vira uma mensagem só.
+    private func deliverChat(_ msg: ChatMessage, room: String) {
+        chatFailedIds.remove(msg.id)
+        isSendingChat = true
+        Task {
+            let ok = await repository.pushRoomChatMessage(roomCode: room, message: msg)
+            isSendingChat = false
+            guard room == roomCode else { return } // trocou de sala: o outbox já foi esvaziado
+            if ok {
+                chatOutbox[msg.id] = nil
+                await refreshChat()
+            } else {
+                chatFailedIds.insert(msg.id)
+                showBanner("Mensagem não enviada: sem conexão com a sala. Toque nela para reenviar.")
             }
         }
+    }
+
+    func retryChatMessage(id: String) {
+        guard chatFailedIds.contains(id), let msg = chatOutbox[id] else { return } // sem falha = já está indo
+        deliverChat(msg, room: roomCode)
     }
 
     func sendQuickReaction(_ reactionText: String) {
