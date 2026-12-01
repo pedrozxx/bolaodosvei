@@ -26,7 +26,7 @@ private enum ObsidianTheme {
     static var emerald: Color { theme.isLightTheme ? Color(rgbHex: 0x065F46) : Color(rgbHex: 0x00E676) }
     static var gold: Color { theme.isLightTheme ? Color(rgbHex: 0x92400E) : Color(rgbHex: 0xFFD600) }
     /// Vermelho de erro: o de sempre no tema padrão; mais escuro nos claros e mais claro nos escuros de clube
-    /// (o #EF4444 dá 3,2 a 3,8:1 no branco e 4,15:1 no card do Man City). Pior caso: 5,65:1.
+    /// (o #EF4444 dá 3,2 a 3,8:1 no branco e 4,15:1 no card do Man City). Pior caso: 4,97:1 no card do padrão.
     static var crimson: Color {
         if isDefault { return Color(rgbHex: 0xEF4444) }
         return theme.isLightTheme ? Color(rgbHex: 0xB91C1C) : Color(rgbHex: 0xF87171)
