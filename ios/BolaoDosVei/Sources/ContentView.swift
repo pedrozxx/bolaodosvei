@@ -100,12 +100,6 @@ struct ContentView: View {
                     .padding(.bottom, 8)
             }
 
-            Color.clear
-                .frame(width: 0, height: 0)
-                .sheet(isPresented: $showSettings) {
-                    SettingsSheet().environmentObject(viewModel)
-                }
-
             if let banner = viewModel.bannerMessage {
                 VStack {
                     Text(banner)
@@ -121,6 +115,9 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .animation(.spring(response: 0.3), value: viewModel.bannerMessage)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheet().environmentObject(viewModel)
         }
     }
 }
