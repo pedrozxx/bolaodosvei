@@ -64,7 +64,22 @@ final class BolaoViewModel: ObservableObject {
     @Published var bannerMessage: String?
     private var bannerDismissTask: Task<Void, Never>?
 
+    /// Tema de clube escolhido em Configurações (vale para o aparelho, como no Android).
+    @Published var selectedThemeId: String = UserDefaults.standard.string(forKey: "selected_theme_id")
+        ?? ClubThemesCatalog.defaultTheme.id {
+        didSet { ActiveTheme.preset = ClubThemesCatalog.findById(selectedThemeId) }
+    }
+
+    var activeTheme: AppThemePreset { ClubThemesCatalog.findById(selectedThemeId) }
+
+    func selectTheme(_ theme: AppThemePreset) {
+        UserDefaults.standard.set(theme.id, forKey: "selected_theme_id")
+        selectedThemeId = theme.id
+        showBanner("Tema aplicado: \(theme.name)")
+    }
+
     init() {
+        ActiveTheme.preset = ClubThemesCatalog.findById(selectedThemeId)
         bootstrap()
     }
 
@@ -531,10 +546,18 @@ final class BolaoViewModel: ObservableObject {
 
     // MARK: - Chat
 
+    /// Contador, não Bool: ao trocar o tema a tela do chat é recriada, e o onAppear da nova pode vir antes
+    /// do onDisappear da velha (com Bool, o polling parava com o chat aberto).
+    private var chatScreensVisible = 0
+
     func setChatScreenVisible(_ visible: Bool) {
-        chatPollingTask?.cancel()
-        chatPollingTask = nil
-        guard visible else { return }
+        chatScreensVisible = max(0, chatScreensVisible + (visible ? 1 : -1))
+        guard chatScreensVisible > 0 else {
+            chatPollingTask?.cancel()
+            chatPollingTask = nil
+            return
+        }
+        guard chatPollingTask == nil else { return }
         chatPollingTask = Task {
             while !Task.isCancelled {
                 await refreshChat()

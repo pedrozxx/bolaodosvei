@@ -10,7 +10,7 @@ struct BolaoDosVeiApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(viewModel)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(viewModel.activeTheme.isLightTheme ? .light : .dark)
         }
         // Em segundo plano o iOS já congela o app (e o laço junto); ao voltar, atualiza na hora em vez de
         // esperar até 60 s pelo próximo ciclo do laço.
