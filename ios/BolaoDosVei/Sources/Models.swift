@@ -284,11 +284,13 @@ func isPredictionLocked(match: Match, now: Date = Date()) -> Bool {
     match.status != .scheduled || (match.kickoffDate.map { now >= $0 } ?? false)
 }
 
-/// Coringa é um por dia. Se o do dia já está num jogo que começou, ele não muda de lugar: aquele jogo pode já ter
-/// pago o 2x na loja (o crédito não volta atrás), e pôr o Coringa em outro jogo do dia pagaria duas vezes.
+/// Coringa é um por dia. Se o do dia já está num jogo que a ESPN deu como começado (ao vivo, intervalo ou
+/// encerrado), ele não muda de lugar: aquele jogo pode já ter pago o 2x na loja (o crédito não volta atrás), e pôr
+/// o Coringa em outro jogo do dia pagaria duas vezes. Vale o status, não a hora: jogo adiado continua agendado com
+/// a hora antiga e não paga nada, então o Coringa pode sair dele.
 /// Devolve o jogo que segura o Coringa, ou nil se ele pode ir para `targetId`. Igual em Models.kt.
-func lockedJokerOfDay(targetId: String, sameDay: [Match], predictions: [String: Prediction], now: Date = Date()) -> Match? {
-    sameDay.first { $0.id != targetId && predictions[$0.id]?.isJoker == true && isPredictionLocked(match: $0, now: now) }
+func lockedJokerOfDay(targetId: String, sameDay: [Match], predictions: [String: Prediction]) -> Match? {
+    sameDay.first { $0.id != targetId && predictions[$0.id]?.isJoker == true && $0.status != .scheduled }
 }
 
 struct UserAccount: Identifiable, Codable, Hashable {

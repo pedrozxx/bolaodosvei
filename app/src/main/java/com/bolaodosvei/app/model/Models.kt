@@ -156,16 +156,14 @@ fun isPredictionLocked(match: Match, nowMillis: Long = System.currentTimeMillis(
     match.status != MatchStatus.SCHEDULED || (match.kickoffEpochMillis > 0 && nowMillis >= match.kickoffEpochMillis)
 
 /**
- * Coringa é um por dia. Se o do dia já está num jogo que começou, ele não muda de lugar: aquele jogo pode já ter
- * pago o 2x na loja (o crédito não volta atrás), e pôr o Coringa em outro jogo do dia pagaria duas vezes.
+ * Coringa é um por dia. Se o do dia já está num jogo que a ESPN deu como começado (ao vivo, intervalo ou
+ * encerrado), ele não muda de lugar: aquele jogo pode já ter pago o 2x na loja (o crédito não volta atrás), e pôr
+ * o Coringa em outro jogo do dia pagaria duas vezes. Vale o status, não a hora: jogo adiado continua agendado com
+ * a hora antiga e não paga nada, então o Coringa pode sair dele.
  * Devolve o jogo que segura o Coringa, ou null se ele pode ir para [targetId]. Igual em Models.swift.
  */
-fun lockedJokerOfDay(
-    targetId: String,
-    sameDay: List<Match>,
-    predictions: Map<String, Prediction>,
-    nowMillis: Long = System.currentTimeMillis()
-): Match? = sameDay.firstOrNull { it.id != targetId && predictions[it.id]?.isJoker == true && isPredictionLocked(it, nowMillis) }
+fun lockedJokerOfDay(targetId: String, sameDay: List<Match>, predictions: Map<String, Prediction>): Match? =
+    sameDay.firstOrNull { it.id != targetId && predictions[it.id]?.isJoker == true && it.status != MatchStatus.SCHEDULED }
 
 data class UserAccount(
     val id: String,
