@@ -801,15 +801,7 @@ final class AppRepository {
     }
 
     private func parseChatArray(_ arr: [[String: Any]], currentUserId: String?) -> [ChatMessage] {
-        // id repetido vira uma mensagem só: o ForEach do chat usa o id como identidade.
-        // Descarta ANTES de ordenar, como o Android (recentUniqueChat): fica a primeira cópia na ordem
-        // do servidor, porque o horário vem do cliente e pode ser forjado para passar na frente.
-        var seenIds = Set<String>()
-        return arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }
-            .filter { seenIds.insert($0.id).inserted }
-            .sorted { $0.timestampMillis < $1.timestampMillis }
-            .suffix(100)
-            .map { $0 }
+        arr.compactMap { parseChatObject($0, currentUserId: currentUserId) }.recentUniqueChat()
     }
 
     func fetchRoomChat(roomCode: String, currentUserId: String?) async -> [ChatMessage]? {
