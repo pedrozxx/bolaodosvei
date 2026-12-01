@@ -1462,8 +1462,8 @@ private struct UserAvatarView: View {
 
     var body: some View {
         Group {
-            if let path = photoPath,
-               let uiImage = UIImage(contentsOfFile: path) {
+            if let url = AppRepository.avatarFileURL(photoPath),
+               let uiImage = UIImage(contentsOfFile: url.path) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
