@@ -160,8 +160,9 @@ fun isPredictionLocked(match: Match, nowMillis: Long = System.currentTimeMillis(
 /**
  * Coringa é um por dia. Se o do dia já está num jogo que começou (pelo status OU pela hora, como o palpite),
  * ele não muda de lugar: aquele jogo pode já ter pago o 2x na loja (o crédito não volta atrás), e trocar o
- * Coringa de lugar vendo o jogo rolar não vale. Só o jogo adiado ([Match.postponed], dito pela ESPN) solta o
- * Coringa: ele fica com a hora antiga e não paga nada.
+ * Coringa de lugar vendo o jogo rolar não vale. Só o jogo adiado ([Match.postponed], dito pela ESPN) e ainda
+ * agendado solta o Coringa: fica com a hora antiga e não paga nada. Adiado tratado como encerrado (sem a correção
+ * do jogo adiado) já pagou o 2x, então segura.
  * Devolve o jogo que segura o Coringa, ou null se ele pode ir para [targetId]. Igual em Models.swift.
  */
 fun lockedJokerOfDay(
@@ -170,8 +171,12 @@ fun lockedJokerOfDay(
     predictions: Map<String, Prediction>,
     nowMillis: Long = System.currentTimeMillis()
 ): Match? = sameDay.firstOrNull {
-    it.id != targetId && predictions[it.id]?.isJoker == true && !it.postponed && isPredictionLocked(it, nowMillis)
+    val postponedAndUnpaid = it.postponed && it.status == MatchStatus.SCHEDULED
+    it.id != targetId && predictions[it.id]?.isJoker == true && !postponedAndUnpaid && isPredictionLocked(it, nowMillis)
 }
+
+/** Adiado ou cancelado no formato da ESPN: "post" sem completed=true ([completed] null = campo ausente). */
+fun espnPostponed(state: String, completed: Boolean?): Boolean = state == "post" && completed != true
 
 data class UserAccount(
     val id: String,
