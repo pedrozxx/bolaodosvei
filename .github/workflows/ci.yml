@@ -48,3 +48,7 @@ jobs:
 
       - name: Build Android Debug APK
         run: ./gradlew assembleDebug
+
+      # O release passa pelo R8: uma quebra de compactação aparece no PR, não só na hora de publicar a tag.
+      - name: Build Android Release APK (sem assinatura)
+        run: ./gradlew assembleRelease

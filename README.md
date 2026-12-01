@@ -20,6 +20,14 @@ App open-source de bolão de futebol em tempo real para **Android (Kotlin + Jetp
 
 ---
 
+## Instalar no Android
+
+1. No celular, abra a página de [Releases](../../releases/latest) e baixe o `BolaoDosVei-X.Y.Z.apk`.
+2. Toque no arquivo e, se o Android pedir, permita instalar apps desse navegador.
+3. Para atualizar, baixe o APK da versão nova e instale **por cima**, sem desinstalar: login, palpites e pontos continuam.
+
+---
+
 ## Arquitetura do Projeto
 
 ```text

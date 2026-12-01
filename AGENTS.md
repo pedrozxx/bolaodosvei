@@ -19,14 +19,14 @@
 ## 2. Project Overview
 - **Android App (`app/`)**: Kotlin + Jetpack Compose + Material 3 + Coil, compiled with Gradle 8.13 (`compileSdk = 36`, `minSdk = 24`, JVM 17).
 - **Sync Server (`server/`)**: Zero-dependency Node.js HTTP server (`server/server.js`) storing room participants in `server/salas_db.json`.
-- **Deliverable APK**: `BolaoDosVei.apk` (copied from `app/build/outputs/apk/debug/app-debug.apk` after a passing build).
+- **Deliverable APK**: the signed APK that `.github/workflows/android-release.yml` attaches to the GitHub Release on each `vX.Y.Z` tag. The local `BolaoDosVei.apk` below is a debug build (versionCode 1) for testing only: never hand it out, because after the first Release it is a downgrade and will not install over the app.
 
 ## 3. Verification Commands (Proof of Work)
 - **Android compile & APK build**:
   ```powershell
   .\gradlew.bat assembleDebug
   ```
-- **Update root APK (only after `assembleDebug` exits 0)**:
+- **Update root APK for local testing (only after `assembleDebug` exits 0; not for distribution)**:
   ```powershell
   Copy-Item -Path "app\build\outputs\apk\debug\app-debug.apk" -Destination "BolaoDosVei.apk" -Force
   ```

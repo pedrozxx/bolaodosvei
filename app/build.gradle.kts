@@ -12,8 +12,9 @@ android {
         applicationId = "com.bolaodosvei.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        // O workflow de release passa a versão a partir da tag vX.Y.Z; no build local fica 1 / 1.0.0.
+        versionCode = project.findProperty("appVersionCode")?.toString()?.toInt() ?: 1
+        versionName = project.findProperty("appVersionName")?.toString() ?: "1.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -22,7 +23,19 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Assinado só quando o workflow de release fornece a chave (segredos do GitHub).
+            // Sem ela, o release sai sem assinatura, como antes.
+            System.getenv("BOLAO_KEYSTORE_PATH")?.let { keystore ->
+                signingConfig = signingConfigs.create("release") {
+                    storeFile = file(keystore)
+                    storePassword = System.getenv("BOLAO_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("BOLAO_KEY_ALIAS")
+                    keyPassword = System.getenv("BOLAO_KEY_PASSWORD")
+                }
+            }
+            // R8 tira código e recursos que o app não usa (material-icons-extended sozinho tem milhares de ícones).
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
