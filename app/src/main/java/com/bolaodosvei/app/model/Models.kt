@@ -156,6 +156,17 @@ data class UserAccount(
     val avatarImagePath: String? = null
 )
 
+/**
+ * Fator de redução (potência de 2) para decodificar a foto do perfil já pequena: o maior lado continua
+ * com pelo menos [maxDim] px. Uma foto de 48 MP decodificada inteira ocupa ~190 MB.
+ */
+fun avatarSampleSize(width: Int, height: Int, maxDim: Int): Int {
+    val maxSide = maxOf(width, height)
+    var sample = 1
+    while (maxSide / (sample * 2) >= maxDim) sample *= 2
+    return sample
+}
+
 data class FriendBolao(
     val id: String,
     val name: String,
@@ -347,17 +358,6 @@ data class UserStats(
     val currentStreak: Int = 0,
     val accuracyPercent: Int = 0
 )
-
-/**
- * Fator de redução (potência de 2) para decodificar a foto do perfil já pequena: o maior lado continua
- * com pelo menos [maxDim] px. Uma foto de 48 MP decodificada inteira ocupa ~190 MB.
- */
-fun avatarSampleSize(width: Int, height: Int, maxDim: Int): Int {
-    val maxSide = maxOf(width, height)
-    var sample = 1
-    while (maxSide / (sample * 2) >= maxDim) sample *= 2
-    return sample
-}
 
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     if (prediction == null || match.status == MatchStatus.SCHEDULED) return 0
