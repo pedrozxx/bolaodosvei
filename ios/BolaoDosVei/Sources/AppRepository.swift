@@ -170,6 +170,16 @@ final class AppRepository {
         return .success(updated)
     }
 
+    /// Onde está a foto do perfil. O usuário guarda só o nome do arquivo (de Documents/avatars):
+    /// o caminho absoluto do container do app muda quando ele é reinstalado ou atualizado. Fotos
+    /// salvas antes desta versão guardavam o caminho inteiro e são achadas pelo nome do arquivo.
+    static func avatarFileURL(_ stored: String?) -> URL? {
+        guard let stored, !stored.isEmpty,
+              let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        return docs.appendingPathComponent("avatars", isDirectory: true)
+            .appendingPathComponent((stored as NSString).lastPathComponent)
+    }
+
     func saveProfilePhotoData(userId: String, imageData: Data) -> String? {
         let fm = FileManager.default
         guard let docsDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
@@ -178,11 +188,22 @@ final class AppRepository {
         let avatarsDir = docsDir.appendingPathComponent("avatars", isDirectory: true)
         try? fm.createDirectory(at: avatarsDir, withIntermediateDirectories: true)
 
+        // Reduz para 512 px e grava em JPEG: antes ia o arquivo original (vários MB, às vezes HEIC),
+        // carregado inteiro a cada avatar na tela.
+        guard let image = UIImage(data: imageData) else { return nil }
+        let scale = min(1, 512 / max(image.size.width, image.size.height, 1))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let jpeg = resized.jpegData(compressionQuality: 0.88) else { return nil }
+
         let fileName = "avatar_\(userId)_\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
-        let fileURL = avatarsDir.appendingPathComponent(fileName)
         do {
-            try imageData.write(to: fileURL, options: .atomic)
-            return fileURL.path
+            try jpeg.write(to: avatarsDir.appendingPathComponent(fileName), options: .atomic)
+            return fileName // só o nome: o caminho absoluto do app muda em reinstalação/atualização
         } catch {
             return nil
         }

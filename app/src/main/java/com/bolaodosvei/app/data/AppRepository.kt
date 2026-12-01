@@ -405,8 +405,15 @@ class AppRepository(context: Context) {
     fun saveProfilePhotoFromUri(userId: String, uri: Uri): String? {
         return try {
             val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
             val maxDim = 512
+            // Lê só as dimensões e decodifica já reduzida: inteira, uma foto grande estourava a memória
+            // (OutOfMemoryError não é Exception, o catch abaixo não pegava e o app fechava).
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val sampled = BitmapFactory.Options().apply {
+                inSampleSize = avatarSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+            }
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampled) ?: return null
             val scale = minOf(1f, maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
             val finalBitmap = if (scale < 1f) {
                 Bitmap.createScaledBitmap(

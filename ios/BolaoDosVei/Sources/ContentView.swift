@@ -1833,7 +1833,8 @@ private struct UserAvatarView: View {
     }
 
     private var resolvedImage: UIImage? {
-        if let path = photoPath, !path.isEmpty, let localImg = UIImage(contentsOfFile: path) {
+        // Caminho montado na pasta atual do app: o absoluto guardado muda quando o app atualiza e a foto sumia
+        if let url = AppRepository.avatarFileURL(photoPath), let localImg = UIImage(contentsOfFile: url.path) {
             return localImg
         }
         if let base64 = photoBase64, !base64.isEmpty {
