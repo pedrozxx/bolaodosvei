@@ -239,6 +239,15 @@ struct Prediction: Codable, Hashable {
     }
 }
 
+/// Status do jogo a partir da ESPN. "post" sozinho não quer dizer encerrado: jogo adiado ou cancelado vem
+/// como "post" com completed=false e placar 0x0, e antes virava .finished e pagava pontos. Igual em Models.kt.
+func espnMatchStatus(state: String, detail: String, completed: Bool) -> MatchStatus {
+    if state == "in" && detail.localizedCaseInsensitiveContains("HT") { return .halftime }
+    if state == "in" { return .live }
+    if state == "post" && completed { return .finished }
+    return .scheduled
+}
+
 /// Exact parity with Android `calculatePredictionPoints`:
 /// - 10 pts: exact scoreline
 /// - 7 pts: correct outcome + exact goal difference
