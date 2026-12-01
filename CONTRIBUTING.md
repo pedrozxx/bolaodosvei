@@ -86,4 +86,4 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-O Release sai com `BolaoDosVei-1.0.1.apk`. O `versionCode` vem da tag (`v1.2.3` → `10203`; a tag não aceita zero à esquerda e `Y`/`Z` vão até 99, para a ordem nunca inverter). Com a chave de debug cadastrada, a palavra `android` aparece como `***` nos logs do workflow: é o GitHub escondendo o valor do segredo.
+O Release sai com `BolaoDosVei-1.0.1.apk` e o mapa do R8, `BolaoDosVei-1.0.1-mapping.txt.gz`, que decifra o stack trace de um crash do APK publicado (`retrace` do Android SDK). O `versionCode` vem da tag (`v1.2.3` → `10203`; a tag não aceita zero à esquerda e `Y`/`Z` vão até 99, para a ordem nunca inverter). Com a chave de debug cadastrada, a palavra `android` aparece como `***` nos logs do workflow: é o GitHub escondendo o valor do segredo.
