@@ -179,20 +179,22 @@ final class BolaoViewModel: ObservableObject {
         }
     }
 
-    func saveAvatarPhoto(data: Data) {
-        guard let user = currentUser else { return }
+    /// Salva a foto na conta de quem a escolheu (`userId`, pego na hora da escolha). Se a pessoa saiu da conta
+    /// enquanto a foto baixava ou era reduzida, a foto fica na conta dela, mas ninguém é relogado nem avisado.
+    func saveAvatarPhoto(data: Data, userId: String) {
+        guard currentUser?.id == userId else { return }
         let repository = self.repository
         Task {
             // Reduzir a foto é trabalho pesado: fora da thread principal, para a tela não travar.
             let path = await Task.detached(priority: .userInitiated) {
-                repository.saveProfilePhotoData(userId: user.id, imageData: data)
+                repository.saveProfilePhotoData(userId: userId, imageData: data)
             }.value
-            guard let path, let updated = repository.updateUserAvatarPhoto(userId: user.id, photoPath: path) else {
+            let updated = path.flatMap { repository.updateUserAvatarPhoto(userId: userId, photoPath: $0) }
+            guard currentUser?.id == userId else { return }
+            guard let updated else {
                 showBanner("Não foi possível salvar a foto.")
                 return
             }
-            // Quem saiu da conta enquanto a foto era reduzida: a foto fica na conta dela, mas não reloga ninguém.
-            guard currentUser?.id == user.id else { return }
             currentUser = updated
             rebuildFriendsAndStats()
             showBanner("Foto de perfil atualizada!")
