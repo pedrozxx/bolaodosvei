@@ -25,7 +25,8 @@ private enum ObsidianTheme {
     static var border: Color { isDefault ? Color.white.opacity(0.08) : Color(argbHex: theme.border) }
     static var emerald: Color { theme.isLightTheme ? Color(rgbHex: 0x065F46) : Color(rgbHex: 0x00E676) }
     static var gold: Color { theme.isLightTheme ? Color(rgbHex: 0x92400E) : Color(rgbHex: 0xFFD600) }
-    static let crimson = Color(rgbHex: 0xEF4444)
+    /// Vermelho de erro: o de sempre no escuro; mais escuro nos temas claros (o #EF4444 dá 3,2 a 3,8:1 no branco).
+    static var crimson: Color { theme.isLightTheme ? Color(rgbHex: 0xB91C1C) : Color(rgbHex: 0xEF4444) }
     static var textPrimary: Color { isDefault ? Color.white : Color(argbHex: theme.textPrimary) }
     static var textSecondary: Color { isDefault ? Color(rgbHex: 0xA1A1AA) : Color(argbHex: theme.textSecondary) }
     /// Texto sobre fundo verde ou dourado: preto no tema escuro, branco no claro (onde eles escurecem).
@@ -327,6 +328,7 @@ private struct ThemePickerSection: View {
                     ForEach(filters, id: \.self) { item in
                         Button {
                             leagueFilter = item
+                            query = "" // como no Android: tocar na liga troca a busca pelo filtro
                         } label: {
                             Text(item?.shortName ?? "Todos")
                                 .font(.caption.weight(.semibold))
@@ -363,10 +365,14 @@ private struct ThemePickerSection: View {
 private struct ThemeCard: View {
     /// Preto ou branco pela claridade da cor (o dourado do Santos é claro mesmo num tema claro).
     static func readableText(on argb: UInt64) -> Color {
-        let r = Double((argb >> 16) & 0xFF) / 255
-        let g = Double((argb >> 8) & 0xFF) / 255
-        let b = Double(argb & 0xFF) / 255
-        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6 ? .black : .white
+        // Luminância relativa da WCAG; fica a cor (preto ou branco) com mais contraste. Com a luma simples e
+        // limiar fixo, o verde #00E676 do tema padrão ganhava branco a 1,67:1.
+        func channel(_ shift: UInt64) -> Double {
+            let c = Double((argb >> shift) & 0xFF) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let l = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? .black : .white
     }
 
     let theme: AppThemePreset
@@ -401,7 +407,8 @@ private struct ThemeCard: View {
                 Text(theme.name)
                     .font(.headline)
                     .foregroundColor(Color(argbHex: theme.textPrimary))
-                    .lineLimit(1)
+                    .lineLimit(2) // "Bayern de Munique", "Atlético Madrid": uma linha cortava no iPhone pequeno
+                    .minimumScaleFactor(0.85)
                 Text(theme.mascotName)
                     .font(.caption.weight(.semibold))
                     .foregroundColor(Color(argbHex: theme.accent))
