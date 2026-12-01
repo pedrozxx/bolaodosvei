@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import ImageIO
+import UIKit
 
 final class AppRepository {
     static let syncBaseURL = "https://bolao-dos-vei-default-rtdb.firebaseio.com"
@@ -156,6 +158,16 @@ final class AppRepository {
         return .success(updated)
     }
 
+    /// Onde está a foto do perfil. O usuário guarda só o nome do arquivo (de Documents/avatars):
+    /// o caminho absoluto do container do app muda quando ele é reinstalado ou atualizado. Fotos
+    /// salvas antes desta versão guardavam o caminho inteiro e são achadas pelo nome do arquivo.
+    static func avatarFileURL(_ stored: String?) -> URL? {
+        guard let stored, !stored.isEmpty,
+              let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        return docs.appendingPathComponent("avatars", isDirectory: true)
+            .appendingPathComponent((stored as NSString).lastPathComponent)
+    }
+
     func saveProfilePhotoData(userId: String, imageData: Data) -> String? {
         let fm = FileManager.default
         guard let docsDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
@@ -164,11 +176,22 @@ final class AppRepository {
         let avatarsDir = docsDir.appendingPathComponent("avatars", isDirectory: true)
         try? fm.createDirectory(at: avatarsDir, withIntermediateDirectories: true)
 
+        // Reduz para 512 px e grava em JPEG: antes ia o arquivo original (vários MB, às vezes HEIC),
+        // carregado inteiro a cada avatar na tela. O ImageIO gera a miniatura direto do arquivo, sem abrir a
+        // foto inteira na memória (uma de 48 MP passaria de 190 MB), e já aplica a orientação da câmera.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 512
+        ]
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.88) else { return nil }
+
         let fileName = "avatar_\(userId)_\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
-        let fileURL = avatarsDir.appendingPathComponent(fileName)
         do {
-            try imageData.write(to: fileURL, options: .atomic)
-            return fileURL.path
+            try jpeg.write(to: avatarsDir.appendingPathComponent(fileName), options: .atomic)
+            return fileName // só o nome: o caminho absoluto do app muda em reinstalação/atualização
         } catch {
             return nil
         }

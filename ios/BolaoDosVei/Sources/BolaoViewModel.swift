@@ -197,16 +197,25 @@ final class BolaoViewModel: ObservableObject {
         }
     }
 
-    func saveAvatarPhoto(data: Data) {
-        guard let user = currentUser else { return }
-        guard let path = repository.saveProfilePhotoData(userId: user.id, imageData: data),
-              let updated = repository.updateUserAvatarPhoto(userId: user.id, photoPath: path) else {
-            showBanner("Não foi possível salvar a foto.")
-            return
+    /// Salva a foto na conta de quem a escolheu (`userId`, pego na hora da escolha). Se a pessoa saiu da conta
+    /// enquanto a foto baixava ou era reduzida, a foto fica na conta dela, mas ninguém é relogado nem avisado.
+    func saveAvatarPhoto(data: Data, userId: String) {
+        let repository = self.repository
+        Task {
+            // Reduzir a foto é trabalho pesado: fora da thread principal, para a tela não travar.
+            let path = await Task.detached(priority: .userInitiated) {
+                repository.saveProfilePhotoData(userId: userId, imageData: data)
+            }.value
+            let updated = path.flatMap { repository.updateUserAvatarPhoto(userId: userId, photoPath: $0) }
+            guard currentUser?.id == userId else { return }
+            guard let updated else {
+                showBanner("Não foi possível salvar a foto.")
+                return
+            }
+            currentUser = updated
+            rebuildFriendsAndStats()
+            showBanner("Foto de perfil atualizada!")
         }
-        currentUser = updated
-        rebuildFriendsAndStats()
-        showBanner("Foto de perfil atualizada!")
     }
 
     // MARK: - Live Matches & Standings
