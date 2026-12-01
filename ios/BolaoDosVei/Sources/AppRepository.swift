@@ -873,7 +873,8 @@ final class AppRepository {
                     stadium: venue,
                     isLiveApi: true,
                     dayOffset: dayOffset,
-                    dateLabel: dateLabel
+                    dateLabel: dateLabel,
+                    kickoffDate: parsedDate
                 )
             )
         }

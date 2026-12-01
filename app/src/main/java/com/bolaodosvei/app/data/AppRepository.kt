@@ -924,7 +924,8 @@ class AppRepository(context: Context) {
                         stadium = venue,
                         isLiveApi = true,
                         dayOffset = dayOffset,
-                        dateLabel = dateLabel
+                        dateLabel = dateLabel,
+                        kickoffEpochMillis = parsedDate?.time ?: 0L
                     )
                 )
             }

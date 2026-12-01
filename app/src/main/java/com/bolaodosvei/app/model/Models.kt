@@ -114,7 +114,9 @@ data class Match(
     val lastScorer: String? = null,
     val isLiveApi: Boolean = false,
     val dayOffset: Int = 0,
-    val dateLabel: String = "Hoje"
+    val dateLabel: String = "Hoje",
+    /** Horário marcado do jogo (epoch ms) vindo da ESPN; 0 = desconhecido. */
+    val kickoffEpochMillis: Long = 0L
 )
 
 data class StandingRow(
@@ -347,6 +349,13 @@ data class UserStats(
     val currentStreak: Int = 0,
     val accuracyPercent: Int = 0
 )
+
+/**
+ * Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em
+ * memória (app que ainda não atualizou) deixava palpitar com o jogo rolando. Igual em Models.swift.
+ */
+fun isPredictionLocked(match: Match, nowMillis: Long = System.currentTimeMillis()): Boolean =
+    match.status != MatchStatus.SCHEDULED || (match.kickoffEpochMillis > 0 && nowMillis >= match.kickoffEpochMillis)
 
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     if (prediction == null || match.status == MatchStatus.SCHEDULED) return 0

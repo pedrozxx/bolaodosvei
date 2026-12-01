@@ -340,7 +340,7 @@ private struct BolaoMatchesView: View {
     }
 
     private var pendingCount: Int {
-        filteredMatches.filter { $0.status == .scheduled && viewModel.predictions[$0.id] == nil }.count
+        filteredMatches.filter { !isPredictionLocked(match: $0) && viewModel.predictions[$0.id] == nil }.count
     }
 
     var body: some View {
@@ -458,7 +458,7 @@ private struct MatchBentoCard: View {
     @State private var draftHome: Int = 0
     @State private var draftAway: Int = 0
 
-    private var isLocked: Bool { match.status != .scheduled }
+    private var isLocked: Bool { isPredictionLocked(match: match) }
     private var isSavedUnchanged: Bool {
         guard let saved = savedPrediction else { return false }
         return saved.homeScore == draftHome && saved.awayScore == draftAway
