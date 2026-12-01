@@ -22,24 +22,33 @@ class ShouldPollInBackgroundTest {
     )
 
     private val tudoLigado = NotificationSettings()
+    private val agora = 1_764_612_000_000L
 
-    @Test fun jogoAoVivoConsulta() = assertTrue(shouldPollInBackground(listOf(jogo(MatchStatus.LIVE)), tudoLigado))
+    /** Dado velho: consulta mesmo sem jogo, para enxergar os jogos do dia seguinte (senão o laço parava). */
+    @Test fun dadoComMaisDe30MinConsultaMesmoSemJogo() =
+        assertTrue(shouldPollInBackground(emptyList(), tudoLigado, agora - 31 * 60_000, agora))
+
+    @Test fun nuncaBuscouConsulta() = assertTrue(shouldPollInBackground(emptyList(), tudoLigado, 0L, agora))
+
+    @Test fun jogoAoVivoConsulta() = assertTrue(shouldPollInBackground(listOf(jogo(MatchStatus.LIVE)), tudoLigado, agora, agora))
 
     @Test fun jogoDeHojeAindaPorComecarConsulta() =
-        assertTrue(shouldPollInBackground(listOf(jogo(MatchStatus.SCHEDULED)), tudoLigado))
+        assertTrue(shouldPollInBackground(listOf(jogo(MatchStatus.SCHEDULED)), tudoLigado, agora, agora))
 
     @Test fun soJogosEncerradosNaoConsulta() =
-        assertFalse(shouldPollInBackground(listOf(jogo(MatchStatus.FINISHED)), tudoLigado))
+        assertFalse(shouldPollInBackground(listOf(jogo(MatchStatus.FINISHED)), tudoLigado, agora, agora))
 
     @Test fun jogoSoAmanhaNaoConsulta() =
-        assertFalse(shouldPollInBackground(listOf(jogo(MatchStatus.SCHEDULED, dayOffset = 1)), tudoLigado))
+        assertFalse(shouldPollInBackground(listOf(jogo(MatchStatus.SCHEDULED, dayOffset = 1)), tudoLigado, agora, agora))
 
     @Test fun ligaComNotificacaoDesligadaNaoConsulta() = assertFalse(
         shouldPollInBackground(
             listOf(jogo(MatchStatus.LIVE)),
-            NotificationSettings(League.entries.associateWith { it != League.BRASILEIRAO })
+            NotificationSettings(League.entries.associateWith { it != League.BRASILEIRAO }),
+            agora,
+            agora
         )
     )
 
-    @Test fun semJogosNaoConsulta() = assertFalse(shouldPollInBackground(emptyList(), tudoLigado))
+    @Test fun semJogosNaoConsulta() = assertFalse(shouldPollInBackground(emptyList(), tudoLigado, agora, agora))
 }
