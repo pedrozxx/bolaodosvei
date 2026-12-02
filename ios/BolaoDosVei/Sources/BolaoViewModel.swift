@@ -51,8 +51,9 @@ final class BolaoViewModel: ObservableObject {
     /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
     private var matchesFetchedAt: Date?
 
-    // Feedback Banner
+    // Feedback Banner & Auto-Update
     @Published var bannerMessage: String?
+    @Published var availableUpdate: AppUpdateInfo?
     private var bannerDismissTask: Task<Void, Never>?
 
     init() {
@@ -104,6 +105,23 @@ final class BolaoViewModel: ObservableObject {
                 await refreshRoomParticipants()
             }
         }
+
+        Task {
+            await checkForAppUpdate()
+        }
+    }
+
+    func checkForAppUpdate() async {
+        let currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.0"
+        if let update = await repository.checkLatestRelease(currentVersion: currentVersion),
+           isNewerVersion(update.latestVersion, than: currentVersion) {
+            availableUpdate = update
+        }
+    }
+
+    func dismissUpdateDialog() {
+        availableUpdate = nil
     }
 
     // MARK: - Banner Helper

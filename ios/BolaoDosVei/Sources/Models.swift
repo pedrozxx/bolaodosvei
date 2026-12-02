@@ -681,3 +681,39 @@ enum ShopCatalog {
         return items.first { $0.id == id }
     }
 }
+
+// MARK: - GitHub Releases Auto-Update Model
+
+struct AppUpdateInfo: Identifiable, Equatable {
+    var id: String { latestVersion }
+    let latestVersion: String
+    let releaseNotes: String
+    let ipaDownloadUrl: String
+    let altStoreSourceUrl: String
+    let releasePageUrl: String
+    let fileSizeLabel: String
+}
+
+func isNewerVersion(_ latest: String, than current: String) -> Bool {
+    func parseParts(_ v: String) -> [Int] {
+        var trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("v") || trimmed.hasPrefix("V") {
+            trimmed = String(trimmed.dropFirst())
+        }
+        let mainPart = trimmed.split(separator: "-", maxSplits: 1).first.map(String.init) ?? trimmed
+        return mainPart.split(separator: ".").map { part in
+            let digits = part.filter { $0.isNumber }
+            return Int(digits) ?? 0
+        }
+    }
+
+    let latestParts = parseParts(latest)
+    let currentParts = parseParts(current)
+    let maxLen = max(latestParts.count, currentParts.count)
+    for i in 0..<maxLen {
+        let l = i < latestParts.count ? latestParts[i] : 0
+        let c = i < currentParts.count ? currentParts[i] : 0
+        if l != c { return l > c }
+    }
+    return false
+}

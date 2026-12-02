@@ -188,6 +188,13 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .animation(.spring(response: 0.3), value: viewModel.bannerMessage)
             }
+
+            if let update = viewModel.availableUpdate {
+                UpdateAvailableModal(update: update) {
+                    viewModel.dismissUpdateDialog()
+                }
+                .zIndex(50)
+            }
         }
     }
 }
@@ -1867,5 +1874,124 @@ private struct ObsidianTextFieldStyle: TextFieldStyle {
             .background(ObsidianTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(ObsidianTheme.border, lineWidth: 1))
             .foregroundColor(ObsidianTheme.textPrimary)
+    }
+}
+
+// MARK: - GitHub Releases Auto-Update Modal (iOS)
+
+private struct UpdateAvailableModal: View {
+    let update: AppUpdateInfo
+    let onDismiss: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Text("v\(update.latestVersion)")
+                        .font(.caption2.monospaced().bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color(rgbHex: 0x0E1015), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Color(rgbHex: 0x22C55E))
+                            .frame(width: 7, height: 7)
+                        Text("Nova versão")
+                            .font(.caption2.bold())
+                            .foregroundColor(Color(rgbHex: 0x22C55E))
+                    }
+                    Spacer()
+                    Text(update.fileSizeLabel)
+                        .font(.caption2.monospaced())
+                        .foregroundColor(ObsidianTheme.textSecondary)
+                }
+
+                Text("Atualização disponível")
+                    .font(.title3.bold())
+                    .foregroundColor(.white)
+
+                ScrollView {
+                    Text(update.releaseNotes)
+                        .font(.caption)
+                        .foregroundColor(Color(rgbHex: 0xD4D4D8))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 120)
+
+                Text("No iPhone, a Apple exige instalar a nova versão via AltStore ou baixando o .ipa no Safari.")
+                    .font(.caption2)
+                    .foregroundColor(ObsidianTheme.textSecondary)
+
+                VStack(spacing: 8) {
+                    Button {
+                        if !update.altStoreSourceUrl.isEmpty,
+                           let encoded = update.altStoreSourceUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                           let altUrl = URL(string: "altstore://source?url=\(encoded)") {
+                            openURL(altUrl)
+                        } else if let pageUrl = URL(string: update.releasePageUrl) {
+                            openURL(pageUrl)
+                        }
+                        onDismiss()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down.circle.fill")
+                            Text("Atualizar pelo AltStore")
+                                .fontWeight(.heavy)
+                        }
+                        .font(.subheadline)
+                        .foregroundColor(Color(rgbHex: 0x09090B))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color.white, in: Capsule())
+                    }
+
+                    Button {
+                        if let url = URL(string: update.ipaDownloadUrl) ?? URL(string: update.releasePageUrl) {
+                            openURL(url)
+                        }
+                        onDismiss()
+                    } label: {
+                        Text("Baixar .ipa no Safari")
+                            .font(.caption.bold())
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    }
+
+                    Button("Agora não") {
+                        onDismiss()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(ObsidianTheme.textSecondary)
+                    .padding(.top, 2)
+                }
+            }
+            .padding(22)
+            .background(
+                ZStack {
+                    Color(rgbHex: 0x16181D)
+                    RadialGradient(
+                        colors: [Color(rgbHex: 0x38BDF8).opacity(0.20), Color(rgbHex: 0x22C55E).opacity(0.12), .clear],
+                        center: .top,
+                        startRadius: 10,
+                        endRadius: 240
+                    )
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(0.65), radius: 24, y: 12)
+            .padding(.horizontal, 24)
+        }
     }
 }

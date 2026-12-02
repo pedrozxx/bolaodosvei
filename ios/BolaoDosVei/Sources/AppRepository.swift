@@ -1307,6 +1307,67 @@ final class AppRepository {
             ]
         }
     }
+
+    // MARK: - GitHub Releases Auto-Updater
+
+    func checkLatestRelease(currentVersion: String) async -> AppUpdateInfo? {
+        guard let url = URL(string: "https://api.github.com/repos/ItaloSSilva/bolaodosvei/releases/latest") else {
+            return nil
+        }
+        var request = URLRequest(url: url, timeoutInterval: 8)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tagName = (root["tag_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !tagName.isEmpty,
+              isNewerVersion(tagName, than: currentVersion) else {
+            return nil
+        }
+
+        let assets = root["assets"] as? [[String: Any]] ?? []
+        var ipaUrl = ""
+        var altStoreUrl = ""
+        var ipaBytes: Int64 = 0
+
+        for asset in assets {
+            let name = asset["name"] as? String ?? ""
+            let downloadUrl = asset["browser_download_url"] as? String ?? ""
+            if name.lowercased().hasSuffix(".ipa"), !downloadUrl.isEmpty {
+                ipaUrl = downloadUrl
+                ipaBytes = (asset["size"] as? NSNumber)?.int64Value ?? 0
+            } else if name.lowercased() == "altstore-source.json", !downloadUrl.isEmpty {
+                altStoreUrl = downloadUrl
+            }
+        }
+
+        let htmlUrl = root["html_url"] as? String ?? "https://github.com/ItaloSSilva/bolaodosvei/releases/latest"
+        guard !ipaUrl.isEmpty || !altStoreUrl.isEmpty else { return nil }
+
+        let sizeLabel: String
+        if ipaBytes > 0 {
+            sizeLabel = String(format: "%.1f MB", Double(ipaBytes) / (1024.0 * 1024.0))
+        } else {
+            sizeLabel = "~3.0 MB"
+        }
+
+        let rawNotes = (root["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let notes = rawNotes.isEmpty ? "Melhorias de performance, novos recursos e correções." : rawNotes
+        var cleanVersion = tagName
+        if cleanVersion.hasPrefix("v") || cleanVersion.hasPrefix("V") {
+            cleanVersion = String(cleanVersion.dropFirst())
+        }
+
+        return AppUpdateInfo(
+            latestVersion: cleanVersion,
+            releaseNotes: notes,
+            ipaDownloadUrl: ipaUrl.isEmpty ? htmlUrl : ipaUrl,
+            altStoreSourceUrl: altStoreUrl,
+            releasePageUrl: htmlUrl,
+            fileSizeLabel: sizeLabel
+        )
+    }
 }
 
 enum RepoError: LocalizedError {
