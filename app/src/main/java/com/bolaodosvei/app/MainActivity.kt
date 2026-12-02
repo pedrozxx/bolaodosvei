@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -82,6 +83,20 @@ class MainActivity : ComponentActivity() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* Permission result handled gracefully by MatchNotificationManager */ }
+
+    // Mesma instância que o viewModel() do Compose usa (mesmo dono e mesma chave).
+    private val bolaoViewModel: BolaoViewModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        bolaoViewModel.onAppVisibilityChanged(foreground = true)
+    }
+
+    override fun onStop() {
+        // Girar a tela recria a Activity (onStop/onStart), mas o app não saiu: não conta como segundo plano.
+        if (!isChangingConfigurations) bolaoViewModel.onAppVisibilityChanged(foreground = false)
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

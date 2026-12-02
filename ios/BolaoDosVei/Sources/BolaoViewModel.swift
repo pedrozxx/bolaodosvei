@@ -570,6 +570,15 @@ final class BolaoViewModel: ObservableObject {
         rebuildFriendsAndStats()
     }
 
+    /// O app voltou para a frente: placares e sala na hora, sem esperar o próximo ciclo do laço.
+    func appBecameActive() {
+        guard currentUser != nil else { return }
+        Task {
+            await refreshLiveData()
+            await refreshRoomParticipants()
+        }
+    }
+
     /// Atualiza só a lista da sala. Se o usuário trocar ou sair da sala durante a busca,
     /// a resposta da sala antiga é descartada (o Android faz o mesmo em syncRoomNow).
     private func refreshRoomParticipants() async {
