@@ -150,8 +150,6 @@ struct ContentView: View {
     @State private var selectedTab: AppTab = .bolao
     @StateObject private var bandScrolls = BandScrolls()
 
-    private var accent: Color { viewModel.selectedTheme.accentColor }
-
     var body: some View {
         ZStack(alignment: .bottom) {
             // Fundo calmo (só o degradê do clube) e a faixa do clube no topo, atrás do ticker
@@ -181,18 +179,18 @@ struct ContentView: View {
             } else {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
-                        if let url = URL(string: viewModel.activeTheme.logoUrl), !viewModel.activeTheme.logoUrl.isEmpty {
-                            AsyncImage(url: url) { image in
-                                image.resizable().scaledToFit()
-                            } placeholder: {
-                                Color.clear
-                            }
-                            .frame(width: 30, height: 30)
+                        if !viewModel.activeTheme.logoUrl.isEmpty {
+                            TeamCrestView(
+                                logoUrl: viewModel.activeTheme.logoUrl,
+                                shortName: String(viewModel.activeTheme.name.prefix(3)).uppercased(),
+                                colorHex: viewModel.activeTheme.accent,
+                                size: 30
+                            )
                             .accessibilityLabel("Escudo do \(viewModel.activeTheme.name)")
                         }
                         DynamicIslandTicker(
                             matches: viewModel.matches,
-                            accent: accent,
+                            accent: ObsidianTheme.brandText,
                             themeTag: viewModel.selectedTheme.badgeTag
                         )
                         Button {
@@ -229,6 +227,7 @@ struct ContentView: View {
                             .tag(AppTab.group)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .onChange(of: viewModel.selectedThemeId) { _ in bandScrolls.reset() }
                     .animation(.spring(response: 0.3, dampingFraction: 0.86), value: selectedTab)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -447,6 +446,8 @@ private struct ThemePickerSection: View {
     @State private var mascotShown = true
     /// Só a escolha feita aqui comemora (o tema que chega por login ou sincronização, não).
     @State private var pickedId: String?
+    /// Ficha da comemoração: uma escolha nova cancela a anterior (sem vibrar duas vezes).
+    @State private var celebration = 0
 
     /// nil = Todos.
     private let filters: [League?] = [.brasileirao, .premierLeague, .laLiga, .championsLeague, nil]
@@ -497,6 +498,7 @@ private struct ThemePickerSection: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(visibleThemes) { theme in
                     Button {
+                        guard theme.id != viewModel.selectedThemeId else { return } // o tema ativo não refaz nada
                         pickedId = theme.id
                         ThemeReveal.change(reduceMotion: reduceMotion) { viewModel.selectTheme(theme) }
                     } label: {
@@ -521,6 +523,7 @@ private struct ThemePickerSection: View {
             leagueFilter = filters.contains(league) && league != nil ? league : .brasileirao
             ThemeReveal.trackTouches()
         }
+        .onDisappear { ThemeReveal.stopTrackingTouches() }
         .onChange(of: viewModel.selectedThemeId) { id in
             guard id == pickedId else { return }
             pickedId = nil
@@ -531,13 +534,14 @@ private struct ThemePickerSection: View {
     /// Comemoração ao escolher o time (abrir o seletor não comemora): quando a revelação termina, o escudo carimba
     /// (1,25 -> 1 com mola), o celular vibra e o nome do mascote sobe 16 pt. Igual ao Android.
     private func celebrate() {
-        mascotShown = false
+        celebration += 1
+        let token = celebration
+        stamp = 1
+        mascotShown = reduceMotion // com Reduzir Movimento o nome não some: só a vibração, como no Android
         DispatchQueue.main.asyncAfter(deadline: .now() + ThemeReveal.duration) {
+            guard token == celebration else { return }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            guard !reduceMotion else {
-                withAnimation(.easeOut(duration: 0.15)) { mascotShown = true }
-                return
-            }
+            guard !reduceMotion else { return }
             stamp = 1.25
             DispatchQueue.main.async {
                 withAnimation(.spring(response: 0.31, dampingFraction: 0.45)) { stamp = 1 }
@@ -672,7 +676,7 @@ private struct DynamicIslandTicker: View {
             } else {
                 Text("BOLÃO DOS VÉI")
                     .font(.caption2.weight(.bold))
-                    .foregroundColor(ObsidianTheme.brandText)
+                    .foregroundColor(accent)
                 Text("\(matches.count) jogos hoje")
                     .font(.caption.monospacedDigit())
                     .foregroundColor(ObsidianTheme.textSecondary)
@@ -1827,9 +1831,9 @@ private struct GroupAndProfileView: View {
 
                     // 4-Stat Telemetry Bento Row
                     HStack(spacing: 8) {
-                        StatTile(title: "Cravadas", value: "\(viewModel.userStats.exactHits)", accent: viewModel.selectedTheme.accentColor)
-                        StatTile(title: "Acerto", value: "\(viewModel.userStats.accuracyPercent)%", accent: viewModel.selectedTheme.accentColor)
-                        StatTile(title: "Seq 🔥", value: "\(viewModel.userStats.currentStreak)", accent: viewModel.selectedTheme.accentColor)
+                        StatTile(title: "Cravadas", value: "\(viewModel.userStats.exactHits)", accent: ObsidianTheme.brandText)
+                        StatTile(title: "Acerto", value: "\(viewModel.userStats.accuracyPercent)%", accent: ObsidianTheme.brandText)
+                        StatTile(title: "Seq 🔥", value: "\(viewModel.userStats.currentStreak)", accent: ObsidianTheme.brandText)
                         StatTile(title: "Semana", value: "\(viewModel.weeklyPoints)", accent: ObsidianTheme.gold)
                     }
                 }
@@ -2232,7 +2236,7 @@ private struct StatTile: View {
         VStack(spacing: 4) {
             Text(value)
                 .font(.headline.bold().monospacedDigit())
-                .foregroundColor(ObsidianTheme.brandText)
+                .foregroundColor(accent)
             Text(title)
                 .font(.caption2)
                 .foregroundColor(ObsidianTheme.textSecondary)

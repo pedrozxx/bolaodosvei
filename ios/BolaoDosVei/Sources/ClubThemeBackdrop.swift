@@ -174,6 +174,11 @@ final class BandScrolls: ObservableObject {
         byKey[key] = scroll
         return scroll
     }
+
+    /// Troca de tema recria as telas (listas no topo): a faixa volta inteira em todas as abas.
+    func reset() {
+        byKey.values.forEach { $0.offset = 0 }
+    }
 }
 
 private struct BandScrollKey: EnvironmentKey {

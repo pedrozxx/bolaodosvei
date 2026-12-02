@@ -83,6 +83,7 @@ fun ThemeRevealHost(content: @Composable (changeTheme: (apply: () -> Unit) -> Un
                 snapshot = try {
                     layer.toImageBitmap()
                 } catch (e: CancellationException) {
+                    apply() // a tela foi recriada no meio da foto: a escolha do time vale mesmo sem a revelação
                     throw e
                 } catch (e: Exception) {
                     Log.w("ThemeReveal", "sem foto da tela, troca de tema sem revelação", e)

@@ -325,14 +325,10 @@ private fun LeagueCountPill(
     // Selecionado na cor do clube (a mesma regra do "Hoje" e do "Salvar")
     val pillBg = if (selected) activeTheme.brandFill else activeTheme.cardColor
     val pillFg = if (selected) activeTheme.onBrandFill else activeTheme.textSecondaryColor
-    val badgeBg = when {
-        selected -> pillFg.copy(alpha = 0.16f)
-        else -> activeTheme.surfaceColor
-    }
-    val badgeFg = when {
-        selected -> pillFg
-        else -> activeTheme.textPrimaryColor
-    }
+    // Contador sólido e invertido no chip selecionado: o par brandFill/onBrandFill do contrato (a tinta de 16% dava
+    // 3,8:1 em 37 temas)
+    val badgeBg = if (selected) activeTheme.onBrandFill else activeTheme.surfaceColor
+    val badgeFg = if (selected) activeTheme.brandFill else activeTheme.textPrimaryColor
 
     Surface(
         shape = CircleShape,

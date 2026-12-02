@@ -96,6 +96,7 @@ data class AppThemePreset(
             )
         )
 
+    /** Cor do clube, crua (amostra de cor). Para texto e ícone use brandText; para fundo de seleção, brandFill. */
     val accentColor: Color get() = Color(accentHex)
     val secondaryColor: Color get() = Color(secondaryHex)
     val surfaceColor: Color get() = Color(surfaceHex)

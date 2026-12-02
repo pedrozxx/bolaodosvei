@@ -1,5 +1,6 @@
 package com.bolaodosvei.app.ui.theme
 
+import android.os.Build
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.SideEffect
@@ -94,10 +95,11 @@ fun BolaoDosVeiTheme(
         )
     }
 
-    // Ícones das barras do sistema escuros nos temas claros: sem isto a hora e a bateria somem no fundo claro
-    // (com o edge-to-edge do targetSdk 36 a barra é transparente e o statusBarColor do XML não vale).
+    // Ícones das barras do sistema escuros nos temas claros, só no Android 15+: lá o targetSdk 36 força o edge-to-edge,
+    // a barra fica transparente sobre o fundo claro do app e a hora sumia. Até o 14 o themes.xml pinta as barras de
+    // preto, e ícone escuro ali é que sumiria: lá eles continuam brancos.
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (!view.isInEditMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).apply {

@@ -57,6 +57,12 @@ enum ThemeReveal {
         window.addGestureRecognizer(tracker)
     }
 
+    /// Tira o vigia ao sair do seletor: posição de toque não fica sendo anotada nas outras telas.
+    static func stopTrackingTouches() {
+        keyWindow?.gestureRecognizers?.filter { $0 is TouchTracker }.forEach { keyWindow?.removeGestureRecognizer($0) }
+        TouchTracker.last = nil
+    }
+
     private static var keyWindow: UIWindow? {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }

@@ -1,5 +1,7 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import com.bolaodosvei.app.ui.theme.legibleHex
+import com.bolaodosvei.app.ui.theme.EmeraldAccent
 import com.bolaodosvei.app.ui.components.rememberReduceMotion
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.bolaodosvei.app.ui.components.ClubBandScroll
@@ -452,7 +454,7 @@ private fun ThemesPickerSection(
         }
 
         // 2-column grid of club theme cards
-        items(rows) { pair ->
+        items(rows, key = { pair -> pair.first().id }) { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -461,7 +463,7 @@ private fun ThemesPickerSection(
                     ClubThemeCard(
                         preset = preset,
                         isSelected = preset.id == selectedThemeId,
-                        onClick = { pickedId = preset.id; onSelectTheme(preset) },
+                        onClick = { if (preset.id != selectedThemeId) { pickedId = preset.id; onSelectTheme(preset) } },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -610,6 +612,7 @@ private fun EditProfileSection(
     var selectedColor by rememberSaveable(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
     var selectedLeague by rememberSaveable(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var statusOk by remember { mutableStateOf(true) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -767,7 +770,9 @@ private fun EditProfileSection(
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = statusMsg!!,
-                                    color = activeTheme.accentColor,
+                                    // Sucesso em verde e erro em vermelho legíveis no tema (a cor do clube verde fazia o erro parecer sucesso)
+                                    color = if (statusOk) EmeraldAccent
+                                    else Color(legibleHex(0xFFFF3D57L, listOf(activeTheme.cardHex, activeTheme.surfaceHex))),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -777,6 +782,7 @@ private fun EditProfileSection(
                             Button(
                                 onClick = {
                                     val res = onSave(name, selectedColor, selectedLeague)
+                                    statusOk = res.isSuccess
                                     statusMsg = res.fold(
                                         onSuccess = { "Alterações salvas!" },
                                         onFailure = { it.message ?: "Erro ao salvar" }
