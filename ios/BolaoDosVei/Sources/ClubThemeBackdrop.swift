@@ -7,9 +7,59 @@ enum ActiveTheme {
     static var preset: AppThemePreset = ClubThemesCatalog.defaultTheme
 }
 
+/// Contraste da WCAG 2.x sobre cores ARGB, as mesmas contas do Android (ClubContrast.kt, com teste nos 68 temas).
+enum ClubContrast {
+    static func luminance(_ argb: UInt64) -> Double {
+        func channel(_ shift: UInt64) -> Double {
+            let c = Double((argb >> shift) & 0xFF) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    static func ratio(_ a: UInt64, _ b: UInt64) -> Double {
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// Preto ou branco sobre `bg`, o de maior contraste (preto puro: no pior fundo o par garante 4,58:1).
+    static func readableOn(_ bg: UInt64) -> UInt64 {
+        ratio(0xFF000000, bg) >= ratio(0xFFFFFFFF, bg) ? 0xFF000000 : 0xFFFFFFFF
+    }
+
+    /// `fg` puxada para o branco (fundo escuro) ou o preto (fundo claro) até passar de `minimum` sobre todos os fundos.
+    static func legible(_ fg: UInt64, on backgrounds: [UInt64], minimum: Double = 4.5) -> UInt64 {
+        if backgrounds.allSatisfy({ ratio(fg, $0) >= minimum }) { return fg }
+        let target: UInt64 = (backgrounds.map(luminance).max() ?? 0) < 0.18 ? 0xFFFFFFFF : 0xFF000000
+        for step in 1...20 {
+            let mixed = mix(fg, target, Double(step) / 20)
+            if backgrounds.allSatisfy({ ratio(mixed, $0) >= minimum }) { return mixed }
+        }
+        return target
+    }
+
+    private static func mix(_ a: UInt64, _ b: UInt64, _ t: Double) -> UInt64 {
+        func channel(_ shift: UInt64) -> UInt64 {
+            let ca = Double((a >> shift) & 0xFF), cb = Double((b >> shift) & 0xFF)
+            return UInt64(max(0, min(255, (ca + (cb - ca) * t).rounded()))) << shift
+        }
+        return 0xFF000000 | channel(16) | channel(8) | channel(0)
+    }
+}
+
 extension AppThemePreset {
-    /// Cor de destaque do clube (ticker, abas, estatísticas e o resto da UI da v1.2).
+    /// Cor de destaque do clube, crua (amostra de cor). Para texto use brandText; para fundo, brandFill.
     var accentColor: Color { Color(argbHex: accent) }
+
+    /// Preenchimento de destaque (seleção, aba ativa, botão principal): a cor do clube quando se distingue do card
+    /// (3:1); senão, o preto/branco de sempre. Igual ao Android.
+    var brandFill: Color { Color(argbHex: brandFillHex) }
+    /// Texto sobre o destaque: preto ou branco, o de maior contraste.
+    var onBrandFill: Color { Color(argbHex: ClubContrast.readableOn(brandFillHex)) }
+    /// A cor do clube para texto e ícone: ajustada até 4,5:1 sobre o card e a superfície.
+    var brandText: Color { Color(argbHex: ClubContrast.legible(accent, on: [card, surface])) }
+
+    private var brandFillHex: UInt64 { ClubContrast.ratio(accent, card) >= 3 ? accent : textPrimary }
 
     /// Sigla do ticker: uma palavra = 3 primeiras letras ("FLA"); mais de uma = inicial + 2 letras da última
     /// ("Real Madrid" = "RMA"). O padrão mantém o "OBS" da v1.2.
@@ -31,6 +81,8 @@ struct ClubThemeBackdrop: View {
     let theme: AppThemePreset
     /// true = tela cheia (mascote grande e escudo de marca d'água); false = card do seletor de temas.
     var showLargeMascot: Bool = true
+    /// false = sem mascote (a faixa do topo leva só degradê + padrão).
+    var showMascot: Bool = true
 
     var body: some View {
         ZStack {
@@ -44,7 +96,7 @@ struct ClubThemeBackdrop: View {
                 ClubPatternPainter.draw(theme: theme, in: &context, size: size)
             }
 
-            if let asset = theme.mascotAsset, let image = UIImage(named: asset) {
+            if showMascot, let asset = theme.mascotAsset, let image = UIImage(named: asset) {
                 if showLargeMascot {
                     // No Android o padding fica dentro do size(216): a imagem ocupa 208 x 132.
                     Image(uiImage: image)
@@ -91,6 +143,26 @@ struct ClubThemeBackdrop: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Faixa do clube no topo (o "cachecol"), como no Android: degradê + padrão só atrás do cabeçalho, sumindo
+/// para baixo. Atrás do conteúdo não há padrão: as faixas fixas sob a lista rolando pareciam defeito, e o
+/// mascote e o escudo ficavam cobertos pelos cards.
+struct ClubBand: View {
+    let theme: AppThemePreset
+
+    var body: some View {
+        ClubThemeBackdrop(theme: theme, showLargeMascot: false, showMascot: false)
+            .mask(
+                LinearGradient(
+                    stops: [.init(color: .black, location: 0.4), .init(color: .clear, location: 0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
