@@ -337,7 +337,9 @@ class ClubBandScroll : NestedScrollConnection {
     var offset by mutableFloatStateOf(0f)
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        offset = (offset - consumed.y).coerceAtLeast(0f)
+        // Sobrou rolagem para baixo = a lista está no topo: zera. Cura o valor velho de lista que encolheu (busca,
+        // filtro) ou rolou por código, que não passam por aqui.
+        offset = if (available.y > 0f) 0f else (offset - consumed.y).coerceAtLeast(0f)
         return Offset.Zero
     }
 }

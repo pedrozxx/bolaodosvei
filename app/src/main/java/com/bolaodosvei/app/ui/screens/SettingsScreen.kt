@@ -1,5 +1,6 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import com.bolaodosvei.app.ui.components.rememberReduceMotion
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.bolaodosvei.app.ui.components.ClubBandScroll
 import com.bolaodosvei.app.ui.components.ClubBand
@@ -224,12 +225,21 @@ private fun ThemesPickerSection(
     // Comemoração ao escolher o time (abrir o seletor não comemora): quando a revelação termina, o escudo carimba
     // (1,25 -> 1 com mola), o celular vibra e o nome do mascote sobe 16 dp
     val view = LocalView.current
+    val reduceMotion = rememberReduceMotion()
     val crestScale = remember { Animatable(1f) }
     val mascotRise = remember { Animatable(1f) }
-    var celebratedId by remember { mutableStateOf(activeTheme.id) }
+    // Só a escolha feita aqui comemora (o tema que chega por login ou sincronização, não)
+    var pickedId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(activeTheme.id) {
-        if (activeTheme.id == celebratedId) return@LaunchedEffect
-        celebratedId = activeTheme.id
+        // Uma rodada cortada no meio não deixa o escudo nem o nome do mascote pela metade
+        crestScale.snapTo(1f)
+        mascotRise.snapTo(1f)
+        if (activeTheme.id != pickedId) return@LaunchedEffect
+        pickedId = null
+        if (reduceMotion) {
+            view.confirmHaptic()
+            return@LaunchedEffect
+        }
         mascotRise.snapTo(0f)
         delay(THEME_REVEAL_MS.toLong())
         view.confirmHaptic()
@@ -451,7 +461,7 @@ private fun ThemesPickerSection(
                     ClubThemeCard(
                         preset = preset,
                         isSelected = preset.id == selectedThemeId,
-                        onClick = { onSelectTheme(preset) },
+                        onClick = { pickedId = preset.id; onSelectTheme(preset) },
                         modifier = Modifier.weight(1f)
                     )
                 }

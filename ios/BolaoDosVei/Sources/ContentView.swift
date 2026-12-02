@@ -148,7 +148,7 @@ private enum AppTab: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var selectedTab: AppTab = .bolao
-    @StateObject private var bandScroll = BandScroll()
+    @StateObject private var bandScrolls = BandScrolls()
 
     private var accent: Color { viewModel.selectedTheme.accentColor }
 
@@ -170,7 +170,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             VStack {
-                ScrollingClubBand(theme: viewModel.activeTheme, scroll: bandScroll)
+                ScrollingClubBand(theme: viewModel.activeTheme, scroll: bandScrolls[selectedTab])
                     .frame(height: 190)
                 Spacer()
             }
@@ -213,20 +213,22 @@ struct ContentView: View {
 
                     TabView(selection: $selectedTab) {
                         BolaoMatchesView()
+                            .environment(\.bandScroll, bandScrolls[AppTab.bolao])
                             .tag(AppTab.bolao)
                         StandingsView()
+                            .environment(\.bandScroll, bandScrolls[AppTab.standings])
                             .tag(AppTab.standings)
                         ChatRoomView()
+                            .environment(\.bandScroll, bandScrolls[AppTab.chat])
                             .tag(AppTab.chat)
                         ShopAndChallengesView()
+                            .environment(\.bandScroll, bandScrolls[AppTab.shop])
                             .tag(AppTab.shop)
                         GroupAndProfileView()
+                            .environment(\.bandScroll, bandScrolls[AppTab.group])
                             .tag(AppTab.group)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    .environment(\.bandScroll, bandScroll)
-                    // A faixa volta inteira ao trocar de aba e acompanha a rolagem da aba nova a partir dali
-                    .onChange(of: selectedTab) { _ in bandScroll.offset = 0 }
                     .animation(.spring(response: 0.3, dampingFraction: 0.86), value: selectedTab)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -443,6 +445,8 @@ private struct ThemePickerSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stamp: CGFloat = 1
     @State private var mascotShown = true
+    /// Só a escolha feita aqui comemora (o tema que chega por login ou sincronização, não).
+    @State private var pickedId: String?
 
     /// nil = Todos.
     private let filters: [League?] = [.brasileirao, .premierLeague, .laLiga, .championsLeague, nil]
@@ -493,6 +497,7 @@ private struct ThemePickerSection: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(visibleThemes) { theme in
                     Button {
+                        pickedId = theme.id
                         ThemeReveal.change(reduceMotion: reduceMotion) { viewModel.selectTheme(theme) }
                     } label: {
                         ThemeCard(theme: theme, isActive: theme.id == viewModel.selectedThemeId, height: 150)
@@ -516,7 +521,11 @@ private struct ThemePickerSection: View {
             leagueFilter = filters.contains(league) && league != nil ? league : .brasileirao
             ThemeReveal.trackTouches()
         }
-        .onChange(of: viewModel.selectedThemeId) { _ in celebrate() }
+        .onChange(of: viewModel.selectedThemeId) { id in
+            guard id == pickedId else { return }
+            pickedId = nil
+            celebrate()
+        }
     }
 
     /// Comemoração ao escolher o time (abrir o seletor não comemora): quando a revelação termina, o escudo carimba
@@ -911,7 +920,8 @@ private struct BolaoMatchesView: View {
                     if pendingCount > 0 {
                         Text("Faltam \(pendingCount)")
                             .font(.caption2.weight(.bold).monospacedDigit())
-                            .foregroundColor(ObsidianTheme.onBrandFill)
+                            // sobre o dourado do selo: escuro nos temas claros (#92400E) pede branco, amarelo pede preto
+                            .foregroundColor(ObsidianTheme.onAccent)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(ObsidianTheme.gold, in: Capsule())

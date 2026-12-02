@@ -108,13 +108,13 @@ data class AppThemePreset(
      * Preenchimento de destaque (seleção, aba ativa, botão principal): a cor do clube quando ela se distingue do
      * card (3:1, o mínimo de componente); senão, o preto/branco de sempre (clube de cor escura sobre card escuro).
      */
-    val brandFillHex: Long by lazy { if (contrastRatio(accentHex, cardHex) >= 3.0) accentHex else textPrimaryHex }
+    val brandFillHex: Long = if (contrastRatio(accentHex, cardHex) >= 3.0) accentHex else textPrimaryHex
 
     /** Texto sobre o destaque: preto ou branco, o de maior contraste (WCAG). */
-    val onBrandFillHex: Long by lazy { readableOnHex(brandFillHex) }
+    val onBrandFillHex: Long = readableOnHex(brandFillHex)
 
     /** A cor do clube para texto e ícone: ajustada até 4,5:1 sobre o card e a superfície (a cor crua pode não passar). */
-    val brandTextHex: Long by lazy { legibleHex(accentHex, listOf(cardHex, surfaceHex)) }
+    val brandTextHex: Long = legibleHex(accentHex, listOf(cardHex, surfaceHex))
 
     val brandFill: Color get() = Color(brandFillHex)
     val onBrandFill: Color get() = Color(onBrandFillHex)

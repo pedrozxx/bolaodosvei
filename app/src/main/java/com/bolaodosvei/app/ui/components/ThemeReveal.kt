@@ -1,5 +1,7 @@
 package com.bolaodosvei.app.ui.components
 
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
@@ -77,8 +79,15 @@ fun ThemeRevealHost(content: @Composable (changeTheme: (apply: () -> Unit) -> Un
     val changeTheme: (() -> Unit) -> Unit = remember {
         { apply ->
             scope.launch {
-                // Sem a foto (falha do GPU), a troca é seca como antes: o tema muda de qualquer jeito.
-                snapshot = runCatching { layer.toImageBitmap() }.getOrNull()
+                // Sem a foto (falha do GPU), a troca é seca como antes: o tema muda de qualquer jeito, e fica no log.
+                snapshot = try {
+                    layer.toImageBitmap()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("ThemeReveal", "sem foto da tela, troca de tema sem revelação", e)
+                    null
+                }
                 apply()
                 if (snapshot != null) {
                     progress.snapTo(0f)

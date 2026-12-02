@@ -115,11 +115,13 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
     BolaoDosVeiTheme(themePreset = activeTheme) {
         var currentTab by rememberSaveable { mutableStateOf(MainTab.BOLAO) }
         val pagerState = rememberPagerState(initialPage = currentTab.ordinal) { MainTab.entries.size }
-        // Rolagem de cada aba, para a faixa do clube acompanhar a da aba aberta (o pager guarda a posição de cada uma)
-        val bandScrolls = remember { List(MainTab.entries.size) { ClubBandScroll() } }
         val coroutineScope = rememberCoroutineScope()
         var groupSubTab by rememberSaveable { mutableStateOf(GroupSubTab.AMIGOS) }
         var showSettings by rememberSaveable { mutableStateOf(false) }
+        // Rolagem de cada aba, para a faixa do clube acompanhar a da aba aberta (o pager guarda a posição de cada uma).
+        // Recriada ao voltar de Configurações, que descarta as listas; a sub-aba do Grupo começa do topo.
+        val bandScrolls = remember(showSettings) { List(MainTab.entries.size) { ClubBandScroll() } }
+        LaunchedEffect(groupSubTab) { bandScrolls[MainTab.PERFIL.ordinal].offset = 0f }
         var showSplashIntro by rememberSaveable { mutableStateOf(true) }
         var bolaoLeagueFilter by rememberSaveable { mutableStateOf<League?>(null) }
         val equippedFrameAccentHex = remember(state.shopState.equippedFrameId) {

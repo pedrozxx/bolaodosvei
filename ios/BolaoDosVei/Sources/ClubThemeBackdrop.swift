@@ -163,6 +163,19 @@ final class BandScroll: ObservableObject {
     @Published var offset: CGFloat = 0
 }
 
+/// Um BandScroll por aba, como o Android: o TabView mantém as abas vizinhas vivas, e cada uma guarda a própria
+/// posição. Não publica nada; quem redesenha é só a faixa que observa o BandScroll da aba aberta.
+final class BandScrolls: ObservableObject {
+    private var byKey: [AnyHashable: BandScroll] = [:]
+
+    subscript(key: AnyHashable) -> BandScroll {
+        if let scroll = byKey[key] { return scroll }
+        let scroll = BandScroll()
+        byKey[key] = scroll
+        return scroll
+    }
+}
+
 private struct BandScrollKey: EnvironmentKey {
     static let defaultValue: BandScroll? = nil
 }
