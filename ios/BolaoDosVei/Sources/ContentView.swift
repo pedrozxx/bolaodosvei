@@ -266,6 +266,7 @@ private struct SettingsSheet: View {
                                 name: trimmedName.isEmpty ? user.name : trimmedName,
                                 colorHex: colorHex,
                                 photoPath: user.avatarImagePath,
+                                photoBase64: nil, // a foto do próprio usuário é o arquivo local
                                 frameId: viewModel.shopState.equippedFrameId,
                                 size: 56
                             )
