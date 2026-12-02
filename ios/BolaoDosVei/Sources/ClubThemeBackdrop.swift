@@ -151,6 +151,9 @@ struct ClubThemeBackdrop: View {
 /// mascote e o escudo ficavam cobertos pelos cards.
 struct ClubBand: View {
     let theme: AppThemePreset
+    /// Quanto a lista embaixo rolou (pt). O padrão sobe a 0,5x e some em 120 pt; com Reduzir Movimento só some.
+    var scrolled: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ClubThemeBackdrop(theme: theme, showLargeMascot: false, showMascot: false)
@@ -161,8 +164,53 @@ struct ClubBand: View {
                     endPoint: .bottom
                 )
             )
+            .offset(y: reduceMotion ? 0 : -0.5 * min(scrolled, 120))
+            .opacity(1 - min(scrolled, 120) / 120)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// A faixa ligada à rolagem: só ela redesenha quando a lista rola.
+struct ScrollingClubBand: View {
+    let theme: AppThemePreset
+    @ObservedObject var scroll: BandScroll
+
+    var body: some View {
+        ClubBand(theme: theme, scrolled: scroll.offset)
+    }
+}
+
+/// Quanto a lista sob a faixa rolou, como no Android (ClubBandScroll). O iOS 16 não lê a rolagem: cada ScrollView
+/// leva um BandScrollReader no fundo do conteúdo e o .coordinateSpace(name: BandScroll.space).
+final class BandScroll: ObservableObject {
+    static let space = "bandScroll"
+    @Published var offset: CGFloat = 0
+}
+
+private struct BandScrollKey: EnvironmentKey {
+    static let defaultValue: BandScroll? = nil
+}
+
+extension EnvironmentValues {
+    var bandScroll: BandScroll? {
+        get { self[BandScrollKey.self] }
+        set { self[BandScrollKey.self] = newValue }
+    }
+}
+
+/// Fundo do conteúdo do ScrollView: avisa a faixa de quanto a lista rolou. Para de publicar depois de 120 pt, onde
+/// a faixa já sumiu. Sem BandScroll no ambiente não faz nada.
+struct BandScrollReader: View {
+    @Environment(\.bandScroll) private var bandScroll
+
+    var body: some View {
+        GeometryReader { g in
+            Color.clear.onChange(of: g.frame(in: .named(BandScroll.space)).minY) { y in
+                let value = min(max(0, -y), 120)
+                if let bandScroll, bandScroll.offset != value { bandScroll.offset = value }
+            }
+        }
     }
 }
 

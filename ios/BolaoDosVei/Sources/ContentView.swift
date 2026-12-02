@@ -149,6 +149,7 @@ private enum AppTab: String, CaseIterable, Identifiable {
 struct ContentView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var selectedTab: AppTab = .bolao
+    @StateObject private var bandScroll = BandScroll()
 
     private var accent: Color { viewModel.selectedTheme.accentColor }
 
@@ -170,7 +171,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             VStack {
-                ClubBand(theme: viewModel.activeTheme)
+                ScrollingClubBand(theme: viewModel.activeTheme, scroll: bandScroll)
                     .frame(height: 190)
                 Spacer()
             }
@@ -224,6 +225,9 @@ struct ContentView: View {
                             .tag(AppTab.group)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .environment(\.bandScroll, bandScroll)
+                    // A faixa volta inteira ao trocar de aba e acompanha a rolagem da aba nova a partir dali
+                    .onChange(of: selectedTab) { _ in bandScroll.offset = 0 }
                     .animation(.spring(response: 0.3, dampingFraction: 0.86), value: selectedTab)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -273,6 +277,7 @@ private struct SettingsSheet: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var section: Section = .themes
+    @StateObject private var bandScroll = BandScroll()
     @State private var name = ""
     @State private var colorHex: UInt64 = 0xFF00C853
     @State private var league: League = .brasileirao
@@ -287,6 +292,13 @@ private struct SettingsSheet: View {
     var body: some View {
         ZStack {
             ObsidianTheme.background.ignoresSafeArea()
+            // Faixa do clube no topo, como na tela principal e no Android
+            VStack {
+                ScrollingClubBand(theme: viewModel.activeTheme, scroll: bandScroll)
+                    .frame(height: 160)
+                Spacer()
+            }
+            .ignoresSafeArea(edges: .top)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
@@ -296,7 +308,7 @@ private struct SettingsSheet: View {
                         Spacer()
                         Button("Fechar") { dismiss() }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundColor(ObsidianTheme.emerald)
+                            .foregroundColor(ObsidianTheme.brandText)
                     }
 
                     Picker("Seção", selection: $section) {
@@ -408,8 +420,11 @@ private struct SettingsSheet: View {
                     .opacity(trimmedName.count < 2 || !hasChanges ? 0.5 : 1)
                     }
                 }
+                .background(BandScrollReader())
                 .padding(20)
             }
+            .coordinateSpace(name: BandScroll.space)
+            .environment(\.bandScroll, bandScroll)
         }
         .preferredColorScheme(viewModel.activeTheme.isLightTheme ? .light : .dark)
         .onAppear {
@@ -426,6 +441,9 @@ private struct ThemePickerSection: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var query = ""
     @State private var leagueFilter: League? = .brasileirao
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var stamp: CGFloat = 1
+    @State private var mascotShown = true
 
     /// nil = Todos.
     private let filters: [League?] = [.brasileirao, .premierLeague, .laLiga, .championsLeague, nil]
@@ -446,7 +464,7 @@ private struct ThemePickerSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ThemeCard(theme: viewModel.activeTheme, isActive: true, height: 120, showsUsage: true)
+            ThemeCard(theme: viewModel.activeTheme, isActive: true, height: 120, showsUsage: true, stamp: stamp, mascotShown: mascotShown)
 
             TextField("Buscar time ou mascote", text: $query)
                 .textFieldStyle(ObsidianTextFieldStyle())
@@ -476,7 +494,7 @@ private struct ThemePickerSection: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(visibleThemes) { theme in
                     Button {
-                        viewModel.selectTheme(theme)
+                        ThemeReveal.change(reduceMotion: reduceMotion) { viewModel.selectTheme(theme) }
                     } label: {
                         ThemeCard(theme: theme, isActive: theme.id == viewModel.selectedThemeId, height: 150)
                     }
@@ -497,6 +515,26 @@ private struct ThemePickerSection: View {
         .onAppear {
             let league = viewModel.activeTheme.league
             leagueFilter = filters.contains(league) && league != nil ? league : .brasileirao
+            ThemeReveal.trackTouches()
+        }
+        .onChange(of: viewModel.selectedThemeId) { _ in celebrate() }
+    }
+
+    /// Comemoração ao escolher o time (abrir o seletor não comemora): quando a revelação termina, o escudo carimba
+    /// (1,25 -> 1 com mola), o celular vibra e o nome do mascote sobe 16 pt. Igual ao Android.
+    private func celebrate() {
+        mascotShown = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + ThemeReveal.duration) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            guard !reduceMotion else {
+                withAnimation(.easeOut(duration: 0.15)) { mascotShown = true }
+                return
+            }
+            stamp = 1.25
+            DispatchQueue.main.async {
+                withAnimation(.spring(response: 0.31, dampingFraction: 0.45)) { stamp = 1 }
+                withAnimation(.timingCurve(0, 0, 0.2, 1, duration: 0.3).delay(0.08)) { mascotShown = true }
+            }
         }
     }
 }
@@ -508,6 +546,10 @@ private struct ThemeCard: View {
     var height: CGFloat = 150
     /// Prévia de uso no cartão do tema ativo: a seleção como ela fica no app.
     var showsUsage = false
+    /// Comemoração (só no cartão do tema ativo): escala do escudo e o nome do mascote no lugar.
+    var stamp: CGFloat = 1
+    var mascotShown = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -520,6 +562,7 @@ private struct ThemeCard: View {
             )
 
             VStack(alignment: .leading, spacing: 4) {
+                Group {
                 if let url = URL(string: theme.logoUrl), !theme.logoUrl.isEmpty {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFit()
@@ -533,6 +576,8 @@ private struct ThemeCard: View {
                         .foregroundColor(Color(argbHex: theme.accent))
                         .frame(width: 34, height: 34)
                 }
+                }
+                .scaleEffect(stamp)
                 Spacer(minLength: 0)
                 Text(theme.name)
                     .font(.headline)
@@ -543,6 +588,8 @@ private struct ThemeCard: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundColor(theme.brandText)
                     .lineLimit(2)
+                    .opacity(mascotShown ? 1 : 0)
+                    .offset(y: mascotShown ? 0 : 16)
                 if showsUsage {
                     HStack(spacing: 12) {
                         Text("Hoje")
@@ -571,6 +618,7 @@ private struct ThemeCard: View {
                     .background(theme.brandFill, in: Capsule())
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .transition(.scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity))
             }
         }
         .frame(minHeight: height)
@@ -578,7 +626,10 @@ private struct ThemeCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: 18)
                 .stroke(isActive ? theme.brandFill : Color(argbHex: theme.border), lineWidth: isActive ? 2.5 : 1)
+                .animation(.easeOut(duration: 0.15), value: isActive)
         )
+        // Selo ATIVO entra com mola (0,85 -> 1 e opacidade) quando o tema é escolhido, como no Android
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.31, dampingFraction: 0.6), value: isActive)
     }
 }
 
@@ -934,10 +985,12 @@ private struct BolaoMatchesView: View {
                     }
                 }
             }
+            .background(BandScrollReader())
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 106)
         }
+        .coordinateSpace(name: BandScroll.space)
         .refreshable {
             await viewModel.refreshLiveData()
         }
@@ -1380,10 +1433,12 @@ private struct StandingsView: View {
                 .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
             }
+            .background(BandScrollReader())
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 106)
         }
+        .coordinateSpace(name: BandScroll.space)
         .refreshable {
             await viewModel.refreshLiveData()
         }
@@ -1434,9 +1489,11 @@ private struct ChatRoomView: View {
                             }
                         }
                     }
+                    .background(BandScrollReader())
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 }
+                .coordinateSpace(name: BandScroll.space)
                 .onChange(of: viewModel.chatMessages.count) { _ in
                     if let last = viewModel.chatMessages.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -1686,10 +1743,12 @@ private struct ShopAndChallengesView: View {
                     }
                 }
             }
+            .background(BandScrollReader())
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 106)
         }
+        .coordinateSpace(name: BandScroll.space)
     }
 }
 
@@ -2052,10 +2111,12 @@ private struct GroupAndProfileView: View {
                 .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
             }
+            .background(BandScrollReader())
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 106)
         }
+        .coordinateSpace(name: BandScroll.space)
     }
 
     private func whatsappShareURL(roomCode: String) -> URL? {
