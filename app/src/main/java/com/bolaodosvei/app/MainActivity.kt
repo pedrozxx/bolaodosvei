@@ -1,5 +1,7 @@
 package com.bolaodosvei.app
 
+import com.bolaodosvei.app.ui.components.TeamCrest
+import com.bolaodosvei.app.ui.components.ClubBand
 import com.bolaodosvei.app.ui.theme.contrastOnAccent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -164,18 +166,18 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             pagerState.scrollToPage(currentTab.ordinal)
                         }
                     }
-            // Unique Club Backdrop: custom club pattern + vector mascot + giant crest watermark
-            ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
+            // Fundo calmo: só o degradê do clube. O padrão e o escudo ficam na faixa do topo (ClubBand).
+            Box(modifier = Modifier.fillMaxSize().background(activeTheme.backgroundBrush))
 
             Scaffold(
                 containerColor = Color.Transparent,
                 topBar = {
+                    Box {
+                    ClubBand(theme = activeTheme, modifier = Modifier.matchParentSize())
                     Column(modifier = Modifier.statusBarsPadding()) {
-                        // Minimal OriginKit Top Bar
+                        // Cabeçalho sobre a faixa do clube (sem fundo próprio: o clube aparece aqui, sempre visível)
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(activeTheme.surfaceColor.copy(alpha = 0.94f))
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -185,7 +187,17 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    BolaoLogoBadge(size = 36.dp)
+                                    if (activeTheme.logoUrl.isNotBlank()) {
+                                        TeamCrest(
+                                            teamName = activeTheme.name,
+                                            shortName = activeTheme.name.take(3),
+                                            logoUrl = activeTheme.logoUrl,
+                                            colorHex = activeTheme.accentHex,
+                                            size = 36.dp
+                                        )
+                                    } else {
+                                        BolaoLogoBadge(size = 36.dp)
+                                    }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
@@ -240,10 +252,6 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     }
                                 }
                             }
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = activeTheme.borderColor.copy(alpha = 0.7f)
-                            )
                         }
 
                         // Top Live Bar showing ALL games happening today in real time
@@ -266,7 +274,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         ) {
                             state.inAppBanner?.let { banner ->
                                 Surface(
-                                    color = activeTheme.accentColor,
+                                    color = activeTheme.brandFill,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         // Lido pelo TalkBack ao aparecer: é onde o app explica, por exemplo, por que recusou o Coringa.
@@ -275,7 +283,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 ) {
                                     Text(
                                         text = banner,
-                                        color = onAccentForeground,
+                                        color = activeTheme.onBrandFill,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -283,6 +291,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 }
                             }
                         }
+                    }
                     }
                 }
             ) { innerPadding ->
@@ -334,8 +343,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         )
                         MainTab.PERFIL -> Column(modifier = Modifier.fillMaxSize()) {
                             // OriginKit CircleShape Segmented Switch for GroupSubTab
-                            val segActiveBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-                            val segActiveFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+                            val segActiveBg = activeTheme.brandFill
+                            val segActiveFg = activeTheme.onBrandFill
                             Surface(
                                 shape = CircleShape,
                                 color = activeTheme.surfaceColor,
@@ -425,8 +434,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
             ) {
                 val dockBg = if (activeTheme.isLightTheme) Color(0xF5FFFFFF) else Color(0xF2111115)
-                val pillBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-                val pillFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+                val pillBg = activeTheme.brandFill
+                val pillFg = activeTheme.onBrandFill
                 Surface(
                     shape = CircleShape,
                     color = dockBg,

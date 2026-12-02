@@ -52,8 +52,8 @@ fun ProfileAndNotificationsScreen(
     userStats: UserStats = UserStats()
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
 
     val context = LocalContext.current
     var roomCodeInput by rememberSaveable(roomState.roomCode) { mutableStateOf(roomState.roomCode) }

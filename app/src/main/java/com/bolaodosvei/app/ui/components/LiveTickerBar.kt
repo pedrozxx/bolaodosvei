@@ -200,7 +200,7 @@ private fun LiveTickerCard(
             ) {
                 Text(
                     text = match.league.shortName.uppercase(),
-                    color = theme.accentColor,
+                    color = theme.brandText,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
@@ -239,7 +239,7 @@ private fun LiveTickerCard(
                     )
                     MatchStatus.SCHEDULED -> Text(
                         text = match.kickoffTime,
-                        color = theme.accentColor,
+                        color = theme.textPrimaryColor,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold

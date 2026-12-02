@@ -69,8 +69,8 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
     var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -514,8 +514,8 @@ private fun EditProfileSection(
     onRemoveProfilePhoto: () -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
 
     var name by rememberSaveable(user.id, user.name) { mutableStateOf(user.name) }
     var selectedColor by rememberSaveable(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }

@@ -1,5 +1,10 @@
 package com.bolaodosvei.app.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +41,8 @@ import kotlin.math.sqrt
 fun ClubThemeBackdrop(
     theme: AppThemePreset,
     modifier: Modifier = Modifier,
-    showLargeMascot: Boolean = true
+    showLargeMascot: Boolean = true,
+    showMascot: Boolean = true
 ) {
     Box(
         modifier = modifier
@@ -241,7 +247,7 @@ fun ClubThemeBackdrop(
 
         // 2. Authentic Full-Color Club Mascot Illustration
         val mascotRes = theme.mascotType.drawableRes
-        if (mascotRes != null) {
+        if (mascotRes != null && showMascot) {
             if (showLargeMascot) {
                 Image(
                     painter = painterResource(id = mascotRes),
@@ -301,6 +307,30 @@ fun ClubThemeBackdrop(
                 )
             }
         }
+    }
+}
+
+
+/**
+ * Faixa do clube no topo (o "cachecol"): degradê + padrão do clube só na área do cabeçalho, sumindo para baixo
+ * no fundo calmo da tela, sem linha dura. Atrás do conteúdo não há mais padrão: as faixas fixas sob a lista
+ * rolando pareciam defeito de tela, e o mascote e o escudo ficavam cobertos pelos cards.
+ */
+@Composable
+fun ClubBand(theme: AppThemePreset, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(0.4f to Color.Black, 0.85f to Color.Transparent),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+    ) {
+        ClubThemeBackdrop(theme = theme, showLargeMascot = false, showMascot = false)
     }
 }
 
