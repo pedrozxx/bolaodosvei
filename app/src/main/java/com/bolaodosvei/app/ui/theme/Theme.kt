@@ -1,5 +1,10 @@
 package com.bolaodosvei.app.ui.theme
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import android.app.Activity
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -90,6 +95,19 @@ fun BolaoDosVeiTheme(
         )
     }
 
+    // Ícones das barras do sistema escuros nos temas claros: sem isto a hora e a bateria somem no fundo claro
+    // (com o edge-to-edge do targetSdk 36 a barra é transparente e o statusBarColor do XML não vale).
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = themePreset.isLightTheme
+                isAppearanceLightNavigationBars = themePreset.isLightTheme
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalBolaoTheme provides themePreset) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -120,4 +138,6 @@ fun premiumCardBrush(theme: AppThemePreset): Brush = Brush.verticalGradient(
     )
 )
 
-fun Color.contrastOnAccent(): Color = if (luminance() > 0.45f) PitchDark else Color.White
+/** Preto ou branco sobre esta cor, o de maior contraste (WCAG). O limiar antigo (luminância > 0,45) dava branco
+ *  a 2,1:1 sobre o azul-céu e o dourado. */
+fun Color.contrastOnAccent(): Color = Color(readableOnHex(toArgb().toLong() and 0xFFFFFFFFL))

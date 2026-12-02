@@ -1,5 +1,6 @@
 package com.bolaodosvei.app
 
+import com.bolaodosvei.app.ui.theme.contrastOnAccent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -115,7 +116,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         var showSettings by rememberSaveable { mutableStateOf(false) }
         var showSplashIntro by rememberSaveable { mutableStateOf(true) }
         var bolaoLeagueFilter by rememberSaveable { mutableStateOf<League?>(null) }
-        val onAccentForeground = if (activeTheme.accentColor.luminance() > 0.45f) PitchDark else Color.White
+        val onAccentForeground = activeTheme.accentColor.contrastOnAccent()
         val equippedFrameAccentHex = remember(state.shopState.equippedFrameId) {
             ShopCatalog.findById(state.shopState.equippedFrameId)?.accentHex
         }

@@ -1,5 +1,6 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import com.bolaodosvei.app.ui.theme.contrastOnAccent
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -212,7 +213,7 @@ private fun ThemesPickerSection(
     ) {
         // Active Theme Preview Banner (Double-Nested Bento)
         item {
-            val onBannerAccent = if (activeTheme.accentColor.luminance() > 0.45f) PitchDark else Color.White
+            val onBannerAccent = activeTheme.accentColor.contrastOnAccent()
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = activeTheme.cardColor,
@@ -410,7 +411,7 @@ private fun ClubThemeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val onPresetAccent = if (preset.accentColor.luminance() > 0.45f) PitchDark else Color.White
+    val onPresetAccent = preset.accentColor.contrastOnAccent()
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
