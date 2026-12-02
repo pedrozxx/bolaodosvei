@@ -1378,10 +1378,12 @@ private struct GroupAndProfileView: View {
                     .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
                     .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                     .onChange(of: selectedPhotoItem) { newItem in
-                        guard let newItem else { return }
+                        // A conta é a de quem escolheu: a foto do iCloud pode levar segundos para baixar, e nesse tempo
+                        // dá para sair e outra pessoa entrar.
+                        guard let newItem, let userId = viewModel.currentUser?.id else { return }
                         Task {
                             if let data = try? await newItem.loadTransferable(type: Data.self) {
-                                viewModel.saveAvatarPhoto(data: data)
+                                viewModel.saveAvatarPhoto(data: data, userId: userId)
                             }
                         }
                     }
@@ -1843,7 +1845,8 @@ private struct UserAvatarView: View {
     }
 
     private var resolvedImage: UIImage? {
-        if let path = photoPath, !path.isEmpty, let localImg = UIImage(contentsOfFile: path) {
+        // Caminho montado na pasta atual do app: o absoluto guardado muda quando o app atualiza e a foto sumia
+        if let url = AppRepository.avatarFileURL(photoPath), let localImg = UIImage(contentsOfFile: url.path) {
             return localImg
         }
         if let base64 = photoBase64, !base64.isEmpty {
