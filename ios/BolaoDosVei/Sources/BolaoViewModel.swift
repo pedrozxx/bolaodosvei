@@ -285,8 +285,10 @@ final class BolaoViewModel: ObservableObject {
         authError = nil
     }
 
-    func updateProfile(name: String, colorHex: UInt64, favoriteLeague: League) {
-        guard let user = currentUser else { return }
+    /// Salva o perfil; devolve se deu certo (a tela de Configurações só fecha nesse caso).
+    @discardableResult
+    func updateProfile(name: String, colorHex: UInt64, favoriteLeague: League) -> Bool {
+        guard let user = currentUser else { return false }
         switch repository.updateUserProfile(
             userId: user.id,
             newName: name,
@@ -295,11 +297,16 @@ final class BolaoViewModel: ObservableObject {
         ) {
         case .success(let updated):
             currentUser = updated
+            // A própria linha da sala só é criada se não existir: sai e volta com o nome e a cor novos
+            // (o Android atualiza a linha na hora do mesmo jeito).
+            friends.removeAll { $0.id == updated.id }
             rebuildFriendsAndStats()
             showBanner("Perfil atualizado!")
             Task { await syncRoom() }
+            return true
         case .failure(let err):
             showBanner(err.localizedDescription)
+            return false
         }
     }
 
