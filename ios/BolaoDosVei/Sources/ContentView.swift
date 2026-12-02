@@ -1025,6 +1025,7 @@ private struct StandingsView: View {
 private struct ChatRoomView: View {
     @EnvironmentObject private var viewModel: BolaoViewModel
     @State private var draftMessage = ""
+    @State private var openedAtEnd = false
 
     private let quickReactions = [
         "⚽ GOLAÇO!",
@@ -1051,7 +1052,9 @@ private struct ChatRoomView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    // VStack, não Lazy: são no máximo 100 mensagens, e o scrollTo da abertura precisa de
+                    // todas já montadas para cair na última.
+                    VStack(spacing: 10) {
                         if viewModel.chatMessages.isEmpty {
                             Text("Nenhuma mensagem ainda. Mande a primeira resenha!")
                                 .font(.subheadline)
@@ -1069,9 +1072,22 @@ private struct ChatRoomView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 }
-                .onChange(of: viewModel.chatMessages.count) { _ in
+                // Ao entrar no chat, abre na última mensagem (antes ficava no começo da conversa).
+                .onAppear {
                     if let last = viewModel.chatMessages.last {
+                        openedAtEnd = true
+                        DispatchQueue.main.async { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
+                }
+                // Contagem E última: com 100 mensagens a contagem para de mudar, e a última sozinha trava se
+                // alguém com o relógio adiantado ficar "por último". Primeira carga vai ao fim sem animar.
+                .onChange(of: "\(viewModel.chatMessages.count)|\(viewModel.chatMessages.last?.id ?? "")") { _ in
+                    guard let last = viewModel.chatMessages.last else { return }
+                    if openedAtEnd {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    } else {
+                        openedAtEnd = true
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
             }
