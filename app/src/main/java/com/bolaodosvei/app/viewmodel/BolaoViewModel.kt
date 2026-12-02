@@ -392,6 +392,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
 
     /**
      * Manda meus palpites e cosméticos para a sala. A pendência é gravada ANTES do envio (se o app fechar no
