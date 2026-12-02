@@ -197,6 +197,17 @@ data class SavedAccountSummary(
     val avatarImagePath: String? = null
 )
 
+/**
+ * Maior potência de 2 que mantém o maior lado com pelo menos [maxDim] px.
+ * Uma foto de 48 MP decodificada inteira ocupa ~190 MB.
+ */
+fun avatarSampleSize(width: Int, height: Int, maxDim: Int): Int {
+    val maxSide = maxOf(width, height)
+    var sample = 1
+    while (maxSide / (sample * 2) >= maxDim) sample *= 2
+    return sample
+}
+
 data class FriendBolao(
     val id: String,
     val name: String,
