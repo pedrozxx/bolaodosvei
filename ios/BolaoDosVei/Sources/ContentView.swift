@@ -560,7 +560,7 @@ private struct ThemeCard: View {
                 }
             }
             .padding(12)
-            .padding(.trailing, 54) // não passa por cima do mascote (Android: 66 dp)
+            .padding(.trailing, theme.mascotAsset == nil ? 0 : 54) // não passa por cima do mascote (Android: 66 dp)
 
             if isActive {
                 Text("ATIVO")
