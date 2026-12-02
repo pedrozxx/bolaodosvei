@@ -122,6 +122,7 @@ enum MatchStatus: String, Codable {
 }
 
 enum MatchDayFilter: String, CaseIterable, Identifiable {
+    case past = "Anteriores"
     case today = "Hoje"
     case tomorrow = "Amanhã"
     case upcoming = "Próximos"
@@ -246,6 +247,13 @@ func espnMatchStatus(state: String, detail: String, completed: Bool) -> MatchSta
     if state == "in" { return .live }
     if state == "post" && completed { return .finished }
     return .scheduled
+}
+
+/// Filtro "Anteriores": dos encerrados (fetchPastMatches só traz esses), os que você palpitou, do mais recente para o mais antigo.
+/// Igual a pastPredictionHistory em Models.kt.
+func pastPredictionHistory(_ past: [Match], predictions: [String: Prediction]) -> [Match] {
+    past.filter { predictions[$0.id] != nil }
+        .sorted { ($0.dayOffset, $0.kickoffTime) > ($1.dayOffset, $1.kickoffTime) }
 }
 
 /// Exact parity with Android `calculatePredictionPoints`:

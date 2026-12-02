@@ -1286,6 +1286,41 @@ class AppRepository(context: Context) {
 
     // --- Live Data Fetcher (ESPN Public JSON API with Real Club Crests & Local Timezone) ---
 
+    /** Resultado da busca dos encerrados: [complete] = todas as ligas e datas responderam. */
+    data class PastMatches(val matches: List<Match>, val complete: Boolean)
+
+    /**
+     * Jogos ENCERRADOS dos últimos 7 dias (ontem para trás), para o filtro "Anteriores" e para creditar
+     * os pontos de jogo que terminou depois da meia-noite. A ESPN agrupa pelo dia dos EUA; no fuso do Brasil
+     * o jogo da noite cai na mesma data, então basta consultar de ontem a 7 dias atrás.
+     * null = nenhuma requisição respondeu.
+     */
+    suspend fun fetchPastMatches(): PastMatches? = withContext(Dispatchers.IO) {
+        val days = 7
+        val localTz = TimeZone.getDefault()
+        val todayCal = Calendar.getInstance(localTz)
+        val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }
+        val dateParams = (1..days).map { back ->
+            val cal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -back) }
+            espnDateFmt.format(cal.time)
+        }
+        val results = coroutineScope {
+            League.entries.flatMap { league ->
+                dateParams.map { dateParam ->
+                    async { fetchEspnScoreboardForDate(league, dateParam, todayCal, localTz, window = -days..-1) }
+                }
+            }.awaitAll()
+        }
+        if (results.all { it == null }) return@withContext null
+        val all = results.filterNotNull().flatten()
+        PastMatches(
+            matches = all.filter { it.status == MatchStatus.FINISHED }.distinctBy { it.id },
+            // Jogo de ontem ainda ao vivo (prorrogação depois da meia-noite) termina mais tarde: a carga não conta
+            // como completa, senão ele só seria creditado no dia seguinte.
+            complete = results.none { it == null } && all.none { it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }
+        )
+    }
+
     /**
      * null = nenhuma requisição à ESPN respondeu (sem rede ou ESPN fora); lista vazia = respondeu e não há jogos.
      * Liga com alguma data sem resposta fica com os jogos dela em [previous], em vez de sumir da tela.
@@ -1409,7 +1444,8 @@ class AppRepository(context: Context) {
         league: League,
         dateParam: String,
         todayCal: Calendar,
-        localTz: TimeZone
+        localTz: TimeZone,
+        window: IntRange = 0..3
     ): List<Match>? {
         val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.espnSlug}/scoreboard?dates=$dateParam"
         val body = httpGet(url) ?: return null
@@ -1443,14 +1479,15 @@ class AppRepository(context: Context) {
                 val dateStr = event.optString("date", "")
                 val parsedDate = parseEspnUtcDate(dateStr)
 
-                // Keep matches happening today..+3 days in local time (or currently LIVE/HALFTIME)
+                // Só os jogos da faixa de dias pedida (window; padrão hoje..+3), mais os que estão ao vivo
                 val isLiveNow = matchStatus == MatchStatus.LIVE || matchStatus == MatchStatus.HALFTIME
                 val rawOffset = parsedDate?.let { computeDayOffset(it, todayCal, localTz) }
-                if (!isLiveNow && (rawOffset == null || rawOffset !in 0..3)) {
+                if (!isLiveNow && (rawOffset == null || rawOffset !in window)) {
                     continue
                 }
                 val dayOffset = if (isLiveNow && (rawOffset == null || rawOffset < 0)) 0 else (rawOffset ?: 0)
                 val dateLabel = when (dayOffset) {
+                    -1 -> "Ontem"
                     0 -> "Hoje"
                     1 -> "Amanhã"
                     else -> if (parsedDate != null) localDateFmt.format(parsedDate) else "Em breve"

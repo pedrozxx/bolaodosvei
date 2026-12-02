@@ -864,6 +864,52 @@ final class AppRepository {
 
     // MARK: - Parallel ESPN Live Scoreboard & Schedule (Local Timezone)
 
+    /// Jogos ENCERRADOS dos últimos 7 dias (ontem para trás), para o filtro "Anteriores" e para creditar
+    /// os pontos de jogo que terminou depois da meia-noite. A ESPN agrupa pelo dia dos EUA; no fuso do Brasil
+    /// o jogo da noite cai na mesma data, então basta consultar de ontem a 7 dias atrás.
+    /// nil = nenhuma requisição respondeu; `complete` = todas responderam. Igual ao Android.
+    func fetchPastMatches() async -> (matches: [Match], complete: Bool)? {
+        let days = 7
+        let localTz = TimeZone.current
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = localTz
+        let startOfToday = cal.startOfDay(for: Date())
+        let espnDateFmt = DateFormatter()
+        espnDateFmt.calendar = cal
+        espnDateFmt.timeZone = localTz
+        espnDateFmt.locale = Locale(identifier: "en_US_POSIX")
+        espnDateFmt.dateFormat = "yyyyMMdd"
+        let dateParams: [String] = (1...days).compactMap { back in
+            cal.date(byAdding: .day, value: -back, to: startOfToday).map { espnDateFmt.string(from: $0) }
+        }
+        let results: [[Match]?] = await withTaskGroup(of: [Match]?.self) { group in
+            for league in League.allCases {
+                for dateParam in dateParams {
+                    group.addTask { [self] in
+                        await self.fetchEspnScoreboardForDate(
+                            league: league,
+                            dateParam: dateParam,
+                            startOfToday: startOfToday,
+                            localTz: localTz,
+                            window: -days...(-1)
+                        )
+                    }
+                }
+            }
+            var all: [[Match]?] = []
+            for await result in group { all.append(result) }
+            return all
+        }
+        if results.allSatisfy({ $0 == nil }) { return nil }
+        var seen = Set<String>()
+        let all = results.compactMap { $0 }.flatMap { $0 }
+        let matches = all.filter { $0.status == .finished && seen.insert($0.id).inserted }
+        // Jogo de ontem ainda ao vivo (prorrogação depois da meia-noite) termina mais tarde: a carga não conta
+        // como completa, senão ele só seria creditado no dia seguinte.
+        let anyLive = all.contains { $0.status == .live || $0.status == .halftime }
+        return (matches, !results.contains { $0 == nil } && !anyLive)
+    }
+
     /// nil = nenhuma requisição à ESPN respondeu; lista vazia = respondeu e não há jogos.
     /// Liga com alguma data sem resposta fica com os jogos dela em `previous`, em vez de sumir da tela.
     func fetchScheduleMatches(previous: [Match] = []) async -> [Match]? {
@@ -985,7 +1031,8 @@ final class AppRepository {
         league: League,
         dateParam: String,
         startOfToday: Date,
-        localTz: TimeZone
+        localTz: TimeZone,
+        window: ClosedRange<Int> = 0...3
     ) async -> [Match]? {
         let url = "https://site.api.espn.com/apis/site/v2/sports/soccer/\(league.espnSlug)/scoreboard?dates=\(dateParam)"
         guard let data = await httpGetData(urlString: url),
@@ -1039,7 +1086,7 @@ final class AppRepository {
             } else if let parsedDate = parsedDate {
                 let eventStart = cal.startOfDay(for: parsedDate)
                 let diff = cal.dateComponents([.day], from: startOfToday, to: eventStart).day ?? -1
-                if diff < 0 || diff > 3 { continue }
+                if !window.contains(diff) { continue }
                 dayOffset = diff
             } else {
                 continue
@@ -1047,6 +1094,7 @@ final class AppRepository {
 
             let dateLabel: String
             switch dayOffset {
+            case -1: dateLabel = "Ontem"
             case 0: dateLabel = "Hoje"
             case 1: dateLabel = "Amanhã"
             default: dateLabel = parsedDate.map { shortDateFmt.string(from: $0) } ?? "Próximos"
