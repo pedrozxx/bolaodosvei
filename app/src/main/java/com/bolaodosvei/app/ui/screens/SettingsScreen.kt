@@ -1,6 +1,7 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
-import com.bolaodosvei.app.ui.theme.contrastOnAccent
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import java.text.Normalizer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +58,12 @@ private enum class ThemeFilter(val label: String, val league: League?) {
     CHAMPIONS("Champions", League.CHAMPIONS_LEAGUE)
 }
 
+/** Minúsculas e sem acento, para a busca de time ("sao paulo" acha "São Paulo"). */
+private fun String.semAcento(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFD)
+        .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+        .lowercase()
+
 @Composable
 fun SettingsScreen(
     user: UserAccount,
@@ -74,7 +81,8 @@ fun SettingsScreen(
     var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
+        // Fundo calmo, como na tela principal: padrão e mascote atrás da lista rolando pareciam defeito
+        Box(modifier = Modifier.fillMaxSize().background(activeTheme.backgroundBrush))
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -189,7 +197,10 @@ private fun ThemesPickerSection(
     onSelectTheme: (AppThemePreset) -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    var filter by rememberSaveable { mutableStateOf(ThemeFilter.BRASILEIRAO) }
+    // Abre na liga do tema atual (o padrão cai no Brasileirão, onde ele aparece primeiro)
+    var filter by rememberSaveable {
+        mutableStateOf(ThemeFilter.entries.firstOrNull { it.league != null && it.league == activeTheme.league } ?: ThemeFilter.BRASILEIRAO)
+    }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val filteredThemes = remember(filter, searchQuery) {
@@ -197,9 +208,10 @@ private fun ThemesPickerSection(
             ThemeFilter.ALL -> ClubThemesCatalog.allThemes
             else -> listOf(DefaultAppTheme) + ClubThemesCatalog.allThemes.filter { it.league == filter.league }
         }
-        val q = searchQuery.trim()
+        // Pelo nome ou pelo mascote/apelido, sem acento: "urubu" e "timao" também acham o time
+        val q = searchQuery.trim().semAcento()
         if (q.isEmpty()) base
-        else ClubThemesCatalog.allThemes.filter { it.name.contains(q, ignoreCase = true) }
+        else ClubThemesCatalog.allThemes.filter { q in it.name.semAcento() || q in it.mascotName.semAcento() }
     }
 
     val rows = remember(filteredThemes) { filteredThemes.chunked(2) }
@@ -213,7 +225,6 @@ private fun ThemesPickerSection(
     ) {
         // Active Theme Preview Banner (Double-Nested Bento)
         item {
-            val onBannerAccent = activeTheme.accentColor.contrastOnAccent()
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = activeTheme.cardColor,
@@ -224,17 +235,17 @@ private fun ThemesPickerSection(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = Color.Transparent,
-                        border = BorderStroke(1.5.dp, activeTheme.accentColor),
+                        border = BorderStroke(1.5.dp, activeTheme.brandFill),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(114.dp)
                             .clip(RoundedCornerShape(14.dp))
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            ClubThemeBackdrop(theme = activeTheme, showLargeMascot = false)
+                        // Altura mínima, não fixa: com a fonte grande do sistema o cartão cresce em vez de cortar o texto
+                        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 114.dp)) {
+                            ClubThemeBackdrop(theme = activeTheme, modifier = Modifier.matchParentSize(), showLargeMascot = false)
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .matchParentSize()
                                     .background(
                                         Brush.horizontalGradient(
                                             colors = listOf(
@@ -247,7 +258,8 @@ private fun ThemesPickerSection(
                             )
                             Row(
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .fillMaxWidth()
+                                    .heightIn(min = 114.dp)
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -264,18 +276,13 @@ private fun ThemesPickerSection(
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f).padding(end = 68.dp)) {
-                                    Surface(
-                                        color = activeTheme.accentColor,
-                                        shape = CircleShape
-                                    ) {
-                                        Text(
-                                            text = "TEMA ATIVO",
-                                            color = onBannerAccent,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Black,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
+                                    Text(
+                                        text = "TEMA ATIVO",
+                                        color = activeTheme.textSecondaryColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = activeTheme.name,
@@ -287,23 +294,34 @@ private fun ThemesPickerSection(
                                     )
                                     Text(
                                         text = activeTheme.mascotName,
-                                        color = activeTheme.accentColor,
-                                        fontSize = 11.sp,
+                                        color = activeTheme.brandText,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(5.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        listOf(Color(activeTheme.gradientMidHex), activeTheme.accentColor, activeTheme.secondaryColor).forEach { swatch ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .clip(CircleShape)
-                                                    .background(swatch)
-                                                    .border(0.8.dp, activeTheme.borderColor, CircleShape)
+                                    // Prévia de uso no lugar das bolinhas de cor: a seleção como ela fica no app
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clearAndSetSemantics { }
+                                    ) {
+                                        Surface(color = activeTheme.brandFill, shape = CircleShape) {
+                                            Text(
+                                                text = "Hoje",
+                                                color = activeTheme.onBrandFill,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                             )
                                         }
+                                        Text(
+                                            text = "Amanhã",
+                                            color = activeTheme.textSecondaryColor,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                        )
                                     }
                                 }
                             }
@@ -318,7 +336,7 @@ private fun ThemesPickerSection(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Buscar time (ex: Flamengo, Arsenal, Bayern...)", fontSize = 12.sp) },
+                placeholder = { Text("Buscar time ou mascote", fontSize = 14.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = activeTheme.textSecondaryColor) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -342,23 +360,15 @@ private fun ThemesPickerSection(
                     )
                 ) { f ->
                     val selected = f == filter && searchQuery.isBlank()
-                    val pillBg = when {
-                        selected && activeTheme.isLightTheme -> Color(0xFF09090B)
-                        selected -> Color.White
-                        else -> activeTheme.cardColor
-                    }
-                    val pillFg = when {
-                        selected && activeTheme.isLightTheme -> Color.White
-                        selected -> Color(0xFF09090B)
-                        else -> activeTheme.textSecondaryColor
-                    }
+                    val pillBg = if (selected) activeTheme.brandFill else activeTheme.cardColor
+                    val pillFg = if (selected) activeTheme.onBrandFill else activeTheme.textSecondaryColor
                     Surface(
                         shape = CircleShape,
                         color = pillBg,
                         border = BorderStroke(1.dp, if (selected) pillBg else activeTheme.borderColor),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable {
+                            .selectable(selected = selected, role = Role.Tab) {
                                 filter = f
                                 searchQuery = ""
                             }
@@ -372,10 +382,10 @@ private fun ThemesPickerSection(
                                 ThemeFilter.CHAMPIONS -> "Champions"
                             },
                             color = pillFg,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -401,6 +411,18 @@ private fun ThemesPickerSection(
                 }
             }
         }
+
+        if (filteredThemes.isEmpty()) {
+            item {
+                Text(
+                    text = "Nenhum time com “${searchQuery.trim()}”. Tente o nome do mascote (ex: Urubu, Galo) ou outra grafia.",
+                    color = activeTheme.textSecondaryColor,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 24.dp)
+                )
+            }
+        }
     }
 }
 
@@ -411,25 +433,24 @@ private fun ClubThemeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val onPresetAccent = preset.accentColor.contrastOnAccent()
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) preset.accentColor else preset.borderColor
+            color = if (isSelected) preset.brandFill else preset.borderColor
         ),
         modifier = modifier
-            .height(132.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable { onClick() }
+            // Selecionável, não só clicável: o TalkBack diz qual tema está ativo
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            ClubThemeBackdrop(theme = preset, showLargeMascot = false)
+        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp)) {
+            ClubThemeBackdrop(theme = preset, modifier = Modifier.matchParentSize(), showLargeMascot = false)
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
@@ -443,19 +464,20 @@ private fun ClubThemeCard(
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = 132.dp)
                     .padding(11.dp)
             ) {
                 if (isSelected) {
                     Surface(
                         shape = CircleShape,
-                        color = preset.accentColor,
+                        color = preset.brandFill,
                         modifier = Modifier.align(Alignment.TopEnd)
                     ) {
                         Text(
                             text = "ATIVO",
-                            color = onPresetAccent,
-                            fontSize = 8.sp,
+                            color = preset.onBrandFill,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
@@ -465,7 +487,7 @@ private fun ClubThemeCard(
                 Column(
                     verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
-                        .fillMaxHeight()
+                        .heightIn(min = 110.dp)
                         .padding(end = if (preset.mascotType != ClubMascotType.NONE) 66.dp else 0.dp)
                 ) {
                     if (preset.logoUrl.isNotBlank()) {
@@ -484,18 +506,18 @@ private fun ClubThemeCard(
                         Text(
                             text = preset.name,
                             color = preset.textPrimaryColor,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = preset.mascotName,
-                            color = preset.accentColor,
-                            fontSize = 10.sp,
+                            color = preset.brandText,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
-                            lineHeight = 12.sp,
+                            lineHeight = 15.sp,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

@@ -446,9 +446,9 @@ private struct ThemePickerSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ThemeCard(theme: viewModel.activeTheme, isActive: true, height: 120)
+            ThemeCard(theme: viewModel.activeTheme, isActive: true, height: 120, showsUsage: true)
 
-            TextField("Buscar time (ex: Flamengo, Arsenal, Bayern...)", text: $query)
+            TextField("Buscar time ou mascote", text: $query)
                 .textFieldStyle(ObsidianTextFieldStyle())
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -459,12 +459,12 @@ private struct ThemePickerSection: View {
                             query = "" // como no Android: tocar na liga troca a busca pelo filtro
                         } label: {
                             Text(item?.shortName ?? "Todos")
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(isChipOn(item) ? ObsidianTheme.onAccent : ObsidianTheme.textPrimary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundColor(isChipOn(item) ? ObsidianTheme.onBrandFill : ObsidianTheme.textPrimary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
                                 .background(
-                                    isChipOn(item) ? ObsidianTheme.emerald : ObsidianTheme.surfaceElevated,
+                                    isChipOn(item) ? ObsidianTheme.brandFill : ObsidianTheme.surfaceElevated,
                                     in: Capsule()
                                 )
                         }
@@ -485,27 +485,29 @@ private struct ThemePickerSection: View {
                     .accessibilityAddTraits(theme.id == viewModel.selectedThemeId ? .isSelected : [])
                 }
             }
+
+            if visibleThemes.isEmpty {
+                Text("Nenhum time com “\(query.trimmingCharacters(in: .whitespaces))”. Tente o nome do mascote (ex: Urubu, Galo) ou outra grafia.")
+                    .font(.subheadline)
+                    .foregroundColor(ObsidianTheme.textSecondary)
+                    .padding(.vertical, 24)
+            }
+        }
+        // Abre na liga do tema atual (o padrão cai no Brasileirão, onde ele aparece primeiro), como no Android
+        .onAppear {
+            let league = viewModel.activeTheme.league
+            leagueFilter = filters.contains(league) && league != nil ? league : .brasileirao
         }
     }
 }
 
 /// Card de um tema, com as cores do PRÓPRIO tema (não as do tema ativo).
 private struct ThemeCard: View {
-    /// Preto ou branco pela claridade da cor (o dourado do Santos é claro mesmo num tema claro).
-    static func readableText(on argb: UInt64) -> Color {
-        // Luminância relativa da WCAG; fica a cor (preto ou branco) com mais contraste. Com a luma simples e
-        // limiar fixo, o verde #00E676 do tema padrão ganhava branco a 1,67:1.
-        func channel(_ shift: UInt64) -> Double {
-            let c = Double((argb >> shift) & 0xFF) / 255
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        let l = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-        return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? .black : .white
-    }
-
     let theme: AppThemePreset
     let isActive: Bool
     var height: CGFloat = 150
+    /// Prévia de uso no cartão do tema ativo: a seleção como ela fica no app.
+    var showsUsage = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -538,20 +540,35 @@ private struct ThemeCard: View {
                     .lineLimit(2) // "Bayern de Munique", "Atlético Madrid": uma linha cortava no iPhone pequeno
                     .minimumScaleFactor(0.85)
                 Text(theme.mascotName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(Color(argbHex: theme.accent))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(theme.brandText)
                     .lineLimit(2)
+                if showsUsage {
+                    HStack(spacing: 12) {
+                        Text("Hoje")
+                            .font(.footnote.weight(.bold))
+                            .foregroundColor(theme.onBrandFill)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(theme.brandFill, in: Capsule())
+                        Text("Amanhã")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundColor(Color(argbHex: theme.textSecondary))
+                    }
+                    .padding(.top, 4)
+                    .accessibilityHidden(true)
+                }
             }
             .padding(12)
             .padding(.trailing, 54) // não passa por cima do mascote (Android: 66 dp)
 
             if isActive {
                 Text("ATIVO")
-                    .font(.caption2.weight(.heavy))
-                    .foregroundColor(Self.readableText(on: theme.accent))
+                    .font(.caption.weight(.heavy))
+                    .foregroundColor(theme.onBrandFill)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color(argbHex: theme.accent), in: Capsule())
+                    .background(theme.brandFill, in: Capsule())
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -560,7 +577,7 @@ private struct ThemeCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(Color(argbHex: isActive ? theme.accent : theme.border), lineWidth: isActive ? 2.5 : 1)
+                .stroke(isActive ? theme.brandFill : Color(argbHex: theme.border), lineWidth: isActive ? 2.5 : 1)
         )
     }
 }
