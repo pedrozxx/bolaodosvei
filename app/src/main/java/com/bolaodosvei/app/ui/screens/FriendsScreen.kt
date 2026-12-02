@@ -67,8 +67,8 @@ fun FriendsScreen(
     onRemoveParticipant: (userId: String, name: String) -> Unit = { _, _ -> }
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
 
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current

@@ -71,8 +71,8 @@ fun MatchesAndPredictionsScreen(
     onShowPast: () -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
     var selectedDayFilter by rememberSaveable { mutableStateOf(MatchDayFilter.TODAY) }
 
     val dayMatches = remember(matches, upcomingMatches, selectedDayFilter, pastMatches, userPredictions) {
@@ -192,7 +192,6 @@ fun MatchesAndPredictionsScreen(
                             label = "Todas",
                             count = dayMatches.size,
                             selected = selectedLeagueFilter == null,
-                            accentColor = activeTheme.accentColor,
                             onClick = { onSelectLeagueFilter(null) }
                         )
                     }
@@ -201,7 +200,6 @@ fun MatchesAndPredictionsScreen(
                             label = league.shortName,
                             count = countsByLeague[league] ?: 0,
                             selected = selectedLeagueFilter == league,
-                            accentColor = Color(league.accentColorHex),
                             onClick = { onSelectLeagueFilter(league) }
                         )
                     }
@@ -332,28 +330,16 @@ private fun LeagueCountPill(
     label: String,
     count: Int,
     selected: Boolean,
-    accentColor: Color,
     onClick: () -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val pillBg = when {
-        selected && activeTheme.isLightTheme -> Color(0xFF09090B)
-        selected -> Color.White
-        else -> activeTheme.cardColor
-    }
-    val pillFg = when {
-        selected && activeTheme.isLightTheme -> Color.White
-        selected -> Color(0xFF09090B)
-        else -> activeTheme.textSecondaryColor
-    }
-    val badgeBg = when {
-        selected -> accentColor.copy(alpha = 0.22f)
-        else -> activeTheme.surfaceColor
-    }
-    val badgeFg = when {
-        selected -> pillFg
-        else -> activeTheme.textPrimaryColor
-    }
+    // Selecionado na cor do clube (a mesma regra do "Hoje" e do "Salvar")
+    val pillBg = if (selected) activeTheme.brandFill else activeTheme.cardColor
+    val pillFg = if (selected) activeTheme.onBrandFill else activeTheme.textSecondaryColor
+    // Contador sólido e invertido no chip selecionado: o par brandFill/onBrandFill do contrato (a tinta de 16% dava
+    // 3,8:1 em 37 temas)
+    val badgeBg = if (selected) activeTheme.onBrandFill else activeTheme.surfaceColor
+    val badgeFg = if (selected) activeTheme.brandFill else activeTheme.textPrimaryColor
 
     Surface(
         shape = CircleShape,
@@ -405,8 +391,8 @@ private fun MatchPredictionCard(
 ) {
     val activeTheme = LocalBolaoTheme.current
     val haptic = LocalHapticFeedback.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
     val oracle = remember(match.id, leagueStandings) {
         computeMatchOracle(match, leagueStandings)
     }
@@ -506,7 +492,7 @@ private fun MatchPredictionCard(
                     )
                     MatchStatus.SCHEDULED -> Text(
                         text = if (match.dayOffset > 0) "${match.dateLabel} · ${match.kickoffTime}" else match.kickoffTime,
-                        color = EmeraldAccent,
+                        color = activeTheme.textPrimaryColor,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
@@ -1020,7 +1006,7 @@ private fun KineticScoreStepper(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "Aumentar $label",
-                    tint = if (enabled) EmeraldAccent else activeTheme.textSecondaryColor.copy(alpha = 0.35f),
+                    tint = if (enabled) activeTheme.brandText else activeTheme.textSecondaryColor.copy(alpha = 0.35f),
                     modifier = Modifier.size(16.dp)
                 )
             }

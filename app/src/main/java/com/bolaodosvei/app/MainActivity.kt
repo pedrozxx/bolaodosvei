@@ -1,5 +1,10 @@
 package com.bolaodosvei.app
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.bolaodosvei.app.ui.components.ClubBandScroll
+import com.bolaodosvei.app.ui.components.ThemeRevealHost
+import com.bolaodosvei.app.ui.components.TeamCrest
+import com.bolaodosvei.app.ui.components.ClubBand
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -122,21 +127,29 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         ClubThemesCatalog.findById(state.selectedThemeId)
     }
 
-    BolaoDosVeiTheme(themePreset = activeTheme) {
+    var showSplashIntro by rememberSaveable { mutableStateOf(true) }
+    // Ícones escuros nas barras só sobre o fundo claro do tema: splash, login e gol são escuros em qualquer tema
+    val lightBars = activeTheme.isLightTheme && state.currentUser != null && !showSplashIntro && state.activeGoalEvent == null
+
+    BolaoDosVeiTheme(themePreset = activeTheme, lightSystemBars = lightBars) {
         var currentTab by rememberSaveable { mutableStateOf(MainTab.BOLAO) }
         val pagerState = rememberPagerState(initialPage = currentTab.ordinal) { MainTab.entries.size }
         val coroutineScope = rememberCoroutineScope()
         var groupSubTab by rememberSaveable { mutableStateOf(GroupSubTab.AMIGOS) }
         var showSettings by rememberSaveable { mutableStateOf(false) }
-        var showSplashIntro by rememberSaveable { mutableStateOf(true) }
+        // Rolagem de cada aba, para a faixa do clube acompanhar a da aba aberta (o pager guarda a posição de cada uma).
+        // Recriada ao voltar de Configurações, que descarta as listas; a sub-aba do Grupo começa do topo.
+        val bandScrolls = remember(showSettings) { List(MainTab.entries.size) { ClubBandScroll() } }
+        LaunchedEffect(groupSubTab) { bandScrolls[MainTab.PERFIL.ordinal].offset = 0f }
         var bolaoLeagueFilter by rememberSaveable { mutableStateOf<League?>(null) }
-        val onAccentForeground = if (activeTheme.accentColor.luminance() > 0.45f) PitchDark else Color.White
         val equippedFrameAccentHex = remember(state.shopState.equippedFrameId) {
             ShopCatalog.findById(state.shopState.equippedFrameId)?.accentHex
         }
 
         val user = state.currentUser
 
+        // A troca de tema nasce do toque: revelação circular a partir do cartão escolhido (ThemeReveal.kt)
+        ThemeRevealHost { changeTheme ->
         Box(modifier = Modifier.fillMaxSize()) {
             if (user == null) {
                 LoginScreen(
@@ -154,7 +167,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     user = user,
                     selectedThemeId = state.selectedThemeId,
                     equippedFrameAccentHex = equippedFrameAccentHex,
-                    onSelectTheme = { preset -> viewModel.selectTheme(preset.id, preset.name) },
+                    onSelectTheme = { preset -> changeTheme { viewModel.selectTheme(preset.id, preset.name) } },
                     onUpdateProfile = { name, colorHex, league ->
                         viewModel.updateProfile(name, colorHex, league)
                     },
@@ -178,18 +191,18 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             pagerState.scrollToPage(currentTab.ordinal)
                         }
                     }
-            // Unique Club Backdrop: custom club pattern + vector mascot + giant crest watermark
-            ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
+            // Fundo calmo: só o degradê do clube. O padrão e o escudo ficam na faixa do topo (ClubBand).
+            Box(modifier = Modifier.fillMaxSize().background(activeTheme.backgroundBrush))
 
             Scaffold(
                 containerColor = Color.Transparent,
                 topBar = {
+                    Box {
+                    ClubBand(theme = activeTheme, modifier = Modifier.matchParentSize(), scrollPx = { bandScrolls[pagerState.currentPage].offset })
                     Column(modifier = Modifier.statusBarsPadding()) {
-                        // Minimal OriginKit Top Bar
+                        // Cabeçalho sobre a faixa do clube (sem fundo próprio: o clube aparece aqui, sempre visível)
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(activeTheme.surfaceColor.copy(alpha = 0.94f))
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -199,7 +212,17 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    BolaoLogoBadge(size = 36.dp)
+                                    if (activeTheme.logoUrl.isNotBlank()) {
+                                        TeamCrest(
+                                            teamName = activeTheme.name,
+                                            shortName = activeTheme.name.take(3),
+                                            logoUrl = activeTheme.logoUrl,
+                                            colorHex = activeTheme.accentHex,
+                                            size = 36.dp
+                                        )
+                                    } else {
+                                        BolaoLogoBadge(size = 36.dp)
+                                    }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
@@ -254,10 +277,6 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     }
                                 }
                             }
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = activeTheme.borderColor.copy(alpha = 0.7f)
-                            )
                         }
 
                         // Top Live Bar showing ALL games happening today in real time
@@ -280,7 +299,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         ) {
                             state.inAppBanner?.let { banner ->
                                 Surface(
-                                    color = activeTheme.accentColor,
+                                    color = activeTheme.brandFill,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         // Lido pelo TalkBack ao aparecer: é onde o app explica, por exemplo, por que recusou o Coringa.
@@ -289,7 +308,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 ) {
                                     Text(
                                         text = banner,
-                                        color = onAccentForeground,
+                                        color = activeTheme.onBrandFill,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -297,6 +316,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 }
                             }
                         }
+                    }
                     }
                 }
             ) { innerPadding ->
@@ -307,6 +327,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) { page ->
+                    Box(modifier = Modifier.nestedScroll(bandScrolls[page])) {
                     when (MainTab.entries[page]) {
                         MainTab.BOLAO -> MatchesAndPredictionsScreen(
                             matches = state.matches,
@@ -353,8 +374,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         )
                         MainTab.PERFIL -> Column(modifier = Modifier.fillMaxSize()) {
                             // OriginKit CircleShape Segmented Switch for GroupSubTab
-                            val segActiveBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-                            val segActiveFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+                            val segActiveBg = activeTheme.brandFill
+                            val segActiveFg = activeTheme.onBrandFill
                             Surface(
                                 shape = CircleShape,
                                 color = activeTheme.surfaceColor,
@@ -430,6 +451,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -444,8 +466,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
             ) {
                 val dockBg = if (activeTheme.isLightTheme) Color(0xF5FFFFFF) else Color(0xF2111115)
-                val pillBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-                val pillFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+                val pillBg = activeTheme.brandFill
+                val pillFg = activeTheme.onBrandFill
                 Surface(
                     shape = CircleShape,
                     color = dockBg,
@@ -554,6 +576,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     onFinished = { showSplashIntro = false }
                 )
             }
+        }
         }
     }
 }

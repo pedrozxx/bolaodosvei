@@ -1,5 +1,10 @@
 package com.bolaodosvei.app.ui.theme
 
+import android.os.Build
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -56,12 +61,14 @@ val LocalBolaoTheme = staticCompositionLocalOf { DefaultAppTheme }
 @Composable
 fun BolaoDosVeiTheme(
     themePreset: AppThemePreset = DefaultAppTheme,
+    /** Ícones escuros nas barras do sistema: só quando o que está atrás delas é o fundo claro do tema. */
+    lightSystemBars: Boolean = themePreset.isLightTheme,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (themePreset.isLightTheme) {
         lightColorScheme(
-            primary = themePreset.accentColor,
-            onPrimary = Color.White,
+            primary = themePreset.brandText,
+            onPrimary = Color(readableOnHex(themePreset.brandTextHex)),
             secondary = themePreset.secondaryColor,
             onSecondary = Color.White,
             tertiary = LiveRed,
@@ -75,8 +82,8 @@ fun BolaoDosVeiTheme(
         )
     } else {
         darkColorScheme(
-            primary = themePreset.accentColor,
-            onPrimary = Color(0xFF050507),
+            primary = themePreset.brandText,
+            onPrimary = Color(readableOnHex(themePreset.brandTextHex)),
             secondary = themePreset.secondaryColor,
             onSecondary = Color(0xFF1A1500),
             tertiary = LiveRed,
@@ -88,6 +95,20 @@ fun BolaoDosVeiTheme(
             onSurfaceVariant = themePreset.textSecondaryColor,
             outline = themePreset.borderColor
         )
+    }
+
+    // Ícones das barras do sistema escuros nos temas claros, só no Android 15+: lá o targetSdk 36 força o edge-to-edge,
+    // a barra fica transparente sobre o fundo claro do app e a hora sumia. Até o 14 o themes.xml pinta as barras de
+    // preto, e ícone escuro ali é que sumiria: lá eles continuam brancos.
+    val view = LocalView.current
+    if (!view.isInEditMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = lightSystemBars
+                isAppearanceLightNavigationBars = lightSystemBars
+            }
+        }
     }
 
     CompositionLocalProvider(LocalBolaoTheme provides themePreset) {
@@ -119,5 +140,3 @@ fun premiumCardBrush(theme: AppThemePreset): Brush = Brush.verticalGradient(
         theme.surfaceColor.copy(alpha = if (theme.isLightTheme) 0.94f else 0.96f)
     )
 )
-
-fun Color.contrastOnAccent(): Color = if (luminance() > 0.45f) PitchDark else Color.White

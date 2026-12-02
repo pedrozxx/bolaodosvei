@@ -200,7 +200,7 @@ private fun LiveTickerCard(
             ) {
                 Text(
                     text = match.league.shortName.uppercase(),
-                    color = theme.accentColor,
+                    color = theme.brandText,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
@@ -225,7 +225,7 @@ private fun LiveTickerCard(
                     }
                     MatchStatus.HALFTIME -> Text(
                         text = "INT",
-                        color = theme.accentColor,
+                        color = theme.textPrimaryColor,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
@@ -239,7 +239,7 @@ private fun LiveTickerCard(
                     )
                     MatchStatus.SCHEDULED -> Text(
                         text = match.kickoffTime,
-                        color = theme.accentColor,
+                        color = theme.textPrimaryColor,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
@@ -273,7 +273,7 @@ private fun LiveTickerCard(
 
                 Text(
                     text = if (match.status == MatchStatus.SCHEDULED) "x" else "${match.homeScore}-${match.awayScore}",
-                    color = if (isLive) theme.accentColor else theme.textPrimaryColor,
+                    color = theme.textPrimaryColor, // placar é status: a cor do clube vermelha leria "ao vivo"
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Black

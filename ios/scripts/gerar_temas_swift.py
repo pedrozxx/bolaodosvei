@@ -48,7 +48,7 @@ for kind, body in re.findall(r"\b(darkClub|lightClub)\((.*?)\n\s*\)", src, re.S)
     card = hexes[5] if len(hexes) > 5 else ("0xFFFFFFFF" if light else "0xFF161923")
     border = hexes[6] if len(hexes) > 6 else ("0xFFD9CBA0" if light else "0xFF2C3142")
     themes.append(dict(
-        id=tid, name=name, mascotName=mascot_name, mascot=mascots.get(mascot) or sys.exit(
+        id=tid, name=name, mascotName=mascot_name, mascot=None if mascot == "NONE" else mascots.get(mascot) or sys.exit(
             f"mascote {mascot} do tema {tid} sem PNG em ClubMascotType: copie o drawable para Sources/Mascots"),
         pattern=camel(pattern),
         league=LEAGUE[league], logo=f"https://a.espncdn.com/i/teamlogos/soccer/500/{espn}.png", light=light,
@@ -63,7 +63,7 @@ if len(themes) < 60:
 
 
 def preset(t):
-    mascot = f'"{t["mascot"]}"'
+    mascot = f'"{t["mascot"]}"' if t["mascot"] else "nil"  # NONE: tema sem desenho de mascote
     return (
         f'        AppThemePreset(id: "{t["id"]}", name: "{t["name"]}", mascotName: "{t["mascotName"]}", '
         f'mascotAsset: {mascot}, pattern: .{t["pattern"]}, league: {t["league"]},\n'

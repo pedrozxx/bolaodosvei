@@ -96,6 +96,7 @@ data class AppThemePreset(
             )
         )
 
+    /** Cor do clube, crua (amostra de cor). Para texto e ícone use brandText; para fundo de seleção, brandFill. */
     val accentColor: Color get() = Color(accentHex)
     val secondaryColor: Color get() = Color(secondaryHex)
     val surfaceColor: Color get() = Color(surfaceHex)
@@ -103,6 +104,22 @@ data class AppThemePreset(
     val borderColor: Color get() = Color(borderHex)
     val textPrimaryColor: Color get() = Color(textPrimaryHex)
     val textSecondaryColor: Color get() = Color(textSecondaryHex)
+
+    /**
+     * Preenchimento de destaque (seleção, aba ativa, botão principal): a cor do clube quando ela se distingue do
+     * card (3:1, o mínimo de componente); senão, o preto/branco de sempre (clube de cor escura sobre card escuro).
+     */
+    val brandFillHex: Long = if (contrastRatio(accentHex, cardHex) >= 3.0) accentHex else textPrimaryHex
+
+    /** Texto sobre o destaque: preto ou branco, o de maior contraste (WCAG). */
+    val onBrandFillHex: Long = readableOnHex(brandFillHex)
+
+    /** A cor do clube para texto e ícone: ajustada até 4,5:1 sobre o card e a superfície (a cor crua pode não passar). */
+    val brandTextHex: Long = legibleHex(accentHex, listOf(cardHex, surfaceHex))
+
+    val brandFill: Color get() = Color(brandFillHex)
+    val onBrandFill: Color get() = Color(onBrandFillHex)
+    val brandText: Color get() = Color(brandTextHex)
 }
 
 private fun crest(id: Int): String = "https://a.espncdn.com/i/teamlogos/soccer/500/$id.png"
@@ -214,7 +231,7 @@ object ClubThemesCatalog {
         darkClub(
             "bra_bot", "Botafogo", "Biriba • Estrela Solitária", ClubMascotType.BIRIBA,
             ClubBackgroundPattern.STAR_CONSTELLATION, League.BRASILEIRAO, 6086,
-            0xFF050506L, 0xFF14161BL, 0xFF232730L, 0xFFFFFFFFL, 0xFFFFD600L, 0xFF121419L, 0xFF3A404DL
+            0xFF050506L, 0xFF14161BL, 0xFF232730L, 0xFFFFFFFFL, 0xFFF5F7FAL, 0xFF121419L, 0xFF3A404DL
         ),
         lightClub(
             "bra_sao", "São Paulo", "Santo Paulo • Tricolor", ClubMascotType.SANTO_PAULO,
@@ -239,7 +256,7 @@ object ClubThemesCatalog {
         darkClub(
             "bra_gre", "Grêmio", "Mosqueteiro • Imortal", ClubMascotType.MOSQUETEIRO,
             ClubBackgroundPattern.VERTICAL_STRIPES, League.BRASILEIRAO, 6273,
-            0xFF04101AL, 0xFF0A2A45L, 0xFF114069L, 0xFF38BDF8L, 0xFFFFFFFFL, 0xFF0A1D2EL, 0xFF1E5482L
+            0xFF050709L, 0xFF0B1722L, 0xFF0F2A40L, 0xFF38BDF8L, 0xFFFFFFFFL, 0xFF0B141CL, 0xFF24435EL
         ),
         darkClub(
             "bra_cru", "Cruzeiro", "Raposa • Cabuloso", ClubMascotType.RAPOSA,
@@ -259,7 +276,7 @@ object ClubThemesCatalog {
         darkClub(
             "bra_bah", "Bahia", "Super-Homem • Esquadrão", ClubMascotType.SUPER_HEROI,
             ClubBackgroundPattern.TRICOLOR_BANDS, League.BRASILEIRAO, 9967,
-            0xFF061026L, 0xFF0D275CL, 0xFF3D0E1EL, 0xFF38BDF8L, 0xFFFF4757L, 0xFF0D1B3DL, 0xFF26498CL
+            0xFF061026L, 0xFF0D275CL, 0xFF3D0E1EL, 0xFF3D7EEBL, 0xFFFF4757L, 0xFF0D1B3DL, 0xFF26498CL
         ),
         darkClub(
             "bra_cap", "Athletico-PR", "Furacão • Rubro-Negro", ClubMascotType.FURACAO,
@@ -334,7 +351,7 @@ object ClubThemesCatalog {
             0xFFFFFFFFL, 0xFFF1F4F9L, 0xFFE2E8F2L, 0xFF132257L, 0xFF3B82F6L, 0xFFFFFFFFL, 0xFFCBD5E1L
         ),
         darkClub(
-            "eng_new", "Newcastle", "Pega • The Magpies", ClubMascotType.GAVIAO,
+            "eng_new", "Newcastle", "Pega • The Magpies", ClubMascotType.NONE,
             ClubBackgroundPattern.VERTICAL_STRIPES, League.PREMIER_LEAGUE, 361,
             0xFF07080BL, 0xFF171A22L, 0xFF252A36L, 0xFFFFFFFFL, 0xFF38BDF8L, 0xFF14161DL, 0xFF3E4454L
         ),
@@ -451,7 +468,7 @@ object ClubThemesCatalog {
             0xFFFFFDF9L, 0xFFFFF4E6L, 0xFFFCE7CCL, 0xFFEA580CL, 0xFF111827L, 0xFFFFFFFFL, 0xFFF0C99CL
         ),
         darkClub(
-            "esp_gir", "Girona", "Mosca • Blanquivermells", ClubMascotType.ABELHA,
+            "esp_gir", "Girona", "Mosca • Blanquivermells", ClubMascotType.NONE,
             ClubBackgroundPattern.VERTICAL_STRIPES, League.LA_LIGA, 9812,
             0xFF170507L, 0xFF3D0C12L, 0xFF571019L, 0xFFEF4444L, 0xFFFFFFFFL, 0xFF240B0EL, 0xFF691D26L
         ),
@@ -518,7 +535,7 @@ object ClubThemesCatalog {
             0xFF050C1FL, 0xFF0D1E4AL, 0xFF162F70L, 0xFF38BDF8L, 0xFFEF4444L, 0xFF0B1636L, 0xFF284896L
         ),
         darkClub(
-            "ucl_int", "Inter de Milão", "Biscione • Nerazzurri", ClubMascotType.DRAGAO,
+            "ucl_int", "Inter de Milão", "Biscione • Nerazzurri", ClubMascotType.NONE,
             ClubBackgroundPattern.VERTICAL_STRIPES, League.CHAMPIONS_LEAGUE, 110,
             0xFF040B1CL, 0xFF091E4AL, 0xFF0E2F75L, 0xFF38BDF8L, 0xFFFFD600L, 0xFF091736L, 0xFF1E48A3L
         ),
@@ -533,7 +550,7 @@ object ClubThemesCatalog {
             0xFF141103L, 0xFF362E07L, 0xFF524609L, 0xFFFACC15L, 0xFFFFFFFFL, 0xFF211C06L, 0xFF665712L
         ),
         darkClub(
-            "ucl_juv", "Juventus", "Zebra • Bianconeri", ClubMascotType.CAVALO,
+            "ucl_juv", "Juventus", "Zebra • Bianconeri", ClubMascotType.NONE,
             ClubBackgroundPattern.VERTICAL_STRIPES, League.CHAMPIONS_LEAGUE, 111,
             0xFF060608L, 0xFF17181FL, 0xFF272A36L, 0xFFF8FAFCL, 0xFFFFD600L, 0xFF13151BL, 0xFF3F4454L
         ),

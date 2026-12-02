@@ -1,5 +1,15 @@
 package com.bolaodosvei.app.ui.components
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +46,7 @@ import kotlin.math.sqrt
 fun ClubThemeBackdrop(
     theme: AppThemePreset,
     modifier: Modifier = Modifier,
-    showLargeMascot: Boolean = true
+    showMascot: Boolean = true
 ) {
     Box(
         modifier = modifier
@@ -241,66 +251,67 @@ fun ClubThemeBackdrop(
 
         // 2. Authentic Full-Color Club Mascot Illustration
         val mascotRes = theme.mascotType.drawableRes
-        if (mascotRes != null) {
-            if (showLargeMascot) {
+        if (mascotRes != null && showMascot) {
+            // Highlighted authentic mascot art inside each Theme Card
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 4.dp, y = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                theme.accentColor.copy(alpha = if (theme.isLightTheme) 0.20f else 0.28f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
                 Image(
                     painter = painterResource(id = mascotRes),
                     contentDescription = theme.mascotName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(216.dp)
-                        .align(Alignment.BottomStart)
-                        .padding(start = 8.dp, bottom = 84.dp)
-                        .alpha(if (theme.isLightTheme) 0.19f else 0.22f)
+                        .size(80.dp)
+                        .alpha(0.96f)
                 )
-            } else {
-                // Highlighted authentic mascot art inside each Theme Card
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 4.dp, y = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    theme.accentColor.copy(alpha = if (theme.isLightTheme) 0.20f else 0.28f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                    }
-                    Image(
-                        painter = painterResource(id = mascotRes),
-                        contentDescription = theme.mascotName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .size(80.dp)
-                            .alpha(0.96f)
-                    )
-                }
             }
         }
+    }
+}
 
-        // 3. Giant Subtle Club Crest Watermark on the opposite corner (full screen only)
-        if (theme.logoUrl.isNotBlank() && showLargeMascot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = 92.dp)
-                    .alpha(if (theme.isLightTheme) 0.10f else 0.08f)
-            ) {
-                TeamCrest(
-                    teamName = theme.name,
-                    shortName = theme.name.take(3),
-                    logoUrl = theme.logoUrl,
-                    colorHex = theme.accentHex,
-                    size = 180.dp
+/**
+ * Faixa do clube no topo (o "cachecol"): degradê + padrão do clube só na área do cabeçalho, sumindo para baixo
+ * no fundo calmo da tela, sem linha dura. Atrás do conteúdo não há mais padrão: as faixas fixas sob a lista
+ * rolando pareciam defeito de tela, e o mascote e o escudo ficavam cobertos pelos cards.
+ */
+@Composable
+fun ClubBand(theme: AppThemePreset, modifier: Modifier = Modifier, scrollPx: () -> Float = { 0f }) {
+    val reduce = rememberReduceMotion()
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                // Acompanha a rolagem da lista: o padrão sobe a 0,5x e some em 120 dp, preso ao dedo, e volta no
+                // topo. Lido no desenho, sem recompor. Com "Remover animações" ele só some, sem subir.
+                val limit = 120.dp.toPx()
+                val y = scrollPx().coerceIn(0f, limit)
+                alpha = 1f - y / limit
+                translationY = if (reduce) 0f else -0.5f * y
+            }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(0.4f to Color.Black, 0.85f to Color.Transparent),
+                    blendMode = BlendMode.DstIn
                 )
             }
-        }
+    ) {
+        ClubThemeBackdrop(theme = theme, showMascot = false)
     }
 }
 
@@ -319,4 +330,16 @@ private fun buildFivePointStarPath(
     }
     path.close()
     return path
+}
+
+/** Quanto a lista sob a faixa do clube rolou, em px a partir do topo. Ligar com Modifier.nestedScroll(...) na lista. */
+class ClubBandScroll : NestedScrollConnection {
+    var offset by mutableFloatStateOf(0f)
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        // Sobrou rolagem para baixo = a lista está no topo: zera. Cura o valor velho de lista que encolheu (busca,
+        // filtro) ou rolou por código, que não passam por aqui.
+        offset = if (available.y > 0f) 0f else (offset - consumed.y).coerceAtLeast(0f)
+        return Offset.Zero
+    }
 }

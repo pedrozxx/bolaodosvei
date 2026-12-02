@@ -7,9 +7,59 @@ enum ActiveTheme {
     static var preset: AppThemePreset = ClubThemesCatalog.defaultTheme
 }
 
+/// Contraste da WCAG 2.x sobre cores ARGB, as mesmas contas do Android (ClubContrast.kt, com teste nos 68 temas).
+enum ClubContrast {
+    static func luminance(_ argb: UInt64) -> Double {
+        func channel(_ shift: UInt64) -> Double {
+            let c = Double((argb >> shift) & 0xFF) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    static func ratio(_ a: UInt64, _ b: UInt64) -> Double {
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// Preto ou branco sobre `bg`, o de maior contraste (preto puro: no pior fundo o par garante 4,58:1).
+    static func readableOn(_ bg: UInt64) -> UInt64 {
+        ratio(0xFF000000, bg) >= ratio(0xFFFFFFFF, bg) ? 0xFF000000 : 0xFFFFFFFF
+    }
+
+    /// `fg` puxada para o branco (fundo escuro) ou o preto (fundo claro) até passar de `minimum` sobre todos os fundos.
+    static func legible(_ fg: UInt64, on backgrounds: [UInt64], minimum: Double = 4.5) -> UInt64 {
+        if backgrounds.allSatisfy({ ratio(fg, $0) >= minimum }) { return fg }
+        let target: UInt64 = (backgrounds.map(luminance).max() ?? 0) < 0.18 ? 0xFFFFFFFF : 0xFF000000
+        for step in 1...20 {
+            let mixed = mix(fg, target, Double(step) / 20)
+            if backgrounds.allSatisfy({ ratio(mixed, $0) >= minimum }) { return mixed }
+        }
+        return target
+    }
+
+    private static func mix(_ a: UInt64, _ b: UInt64, _ t: Double) -> UInt64 {
+        func channel(_ shift: UInt64) -> UInt64 {
+            let ca = Double((a >> shift) & 0xFF), cb = Double((b >> shift) & 0xFF)
+            return UInt64(max(0, min(255, (ca + (cb - ca) * t).rounded()))) << shift
+        }
+        return 0xFF000000 | channel(16) | channel(8) | channel(0)
+    }
+}
+
 extension AppThemePreset {
-    /// Cor de destaque do clube (ticker, abas, estatísticas e o resto da UI da v1.2).
+    /// Cor de destaque do clube, crua (amostra de cor). Para texto use brandText; para fundo, brandFill.
     var accentColor: Color { Color(argbHex: accent) }
+
+    /// Preenchimento de destaque (seleção, aba ativa, botão principal): a cor do clube quando se distingue do card
+    /// (3:1); senão, o preto/branco de sempre. Igual ao Android.
+    var brandFill: Color { Color(argbHex: brandFillHex) }
+    /// Texto sobre o destaque: preto ou branco, o de maior contraste.
+    var onBrandFill: Color { Color(argbHex: ClubContrast.readableOn(brandFillHex)) }
+    /// A cor do clube para texto e ícone: ajustada até 4,5:1 sobre o card e a superfície.
+    var brandText: Color { Color(argbHex: ClubContrast.legible(accent, on: [card, surface])) }
+
+    private var brandFillHex: UInt64 { ClubContrast.ratio(accent, card) >= 3 ? accent : textPrimary }
 
     /// Sigla do ticker: uma palavra = 3 primeiras letras ("FLA"); mais de uma = inicial + 2 letras da última
     /// ("Real Madrid" = "RMA"). O padrão mantém o "OBS" da v1.2.
@@ -29,8 +79,8 @@ extension AppThemePreset {
 /// mascote e, na tela cheia, o escudo como marca d'água.
 struct ClubThemeBackdrop: View {
     let theme: AppThemePreset
-    /// true = tela cheia (mascote grande e escudo de marca d'água); false = card do seletor de temas.
-    var showLargeMascot: Bool = true
+    /// false = sem mascote (a faixa do topo leva só degradê + padrão).
+    var showMascot: Bool = true
 
     var body: some View {
         ZStack {
@@ -44,53 +94,116 @@ struct ClubThemeBackdrop: View {
                 ClubPatternPainter.draw(theme: theme, in: &context, size: size)
             }
 
-            if let asset = theme.mascotAsset, let image = UIImage(named: asset) {
-                if showLargeMascot {
-                    // No Android o padding fica dentro do size(216): a imagem ocupa 208 x 132.
+            if showMascot, let asset = theme.mascotAsset, let image = UIImage(named: asset) {
+                ZStack {
+                    Circle().fill(
+                        RadialGradient(
+                            colors: [Color(argbHex: theme.accent).opacity(theme.isLightTheme ? 0.20 : 0.28), .clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 46
+                        )
+                    )
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 208, height: 132)
-                        .opacity(theme.isLightTheme ? 0.19 : 0.22)
-                        .padding(.leading, 8)
-                        .padding(.bottom, 84)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                } else {
-                    ZStack {
-                        Circle().fill(
-                            RadialGradient(
-                                colors: [Color(argbHex: theme.accent).opacity(theme.isLightTheme ? 0.20 : 0.28), .clear],
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: 46
-                            )
-                        )
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 80, height: 80)
-                            .opacity(0.96)
-                    }
-                    .frame(width: 92, height: 92)
-                    .offset(x: 4, y: 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .frame(width: 80, height: 80)
+                        .opacity(0.96)
                 }
-            }
-
-            if showLargeMascot, let url = URL(string: theme.logoUrl), !theme.logoUrl.isEmpty {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Color.clear
-                }
-                .frame(width: 180, height: 180)
-                .opacity(theme.isLightTheme ? 0.10 : 0.08)
-                .padding(.trailing, 10)
-                .padding(.bottom, 92)
+                .frame(width: 92, height: 92)
+                .offset(x: 4, y: 4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Faixa do clube no topo (o "cachecol"), como no Android: degradê + padrão só atrás do cabeçalho, sumindo
+/// para baixo. Atrás do conteúdo não há padrão: as faixas fixas sob a lista rolando pareciam defeito, e o
+/// mascote e o escudo ficavam cobertos pelos cards.
+struct ClubBand: View {
+    let theme: AppThemePreset
+    /// Quanto a lista embaixo rolou (pt). O padrão sobe a 0,5x e some em 120 pt; com Reduzir Movimento só some.
+    var scrolled: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0 no topo, 1 depois de 120 pt de rolagem.
+    private var fade: CGFloat { min(scrolled, 120) / 120 }
+
+    var body: some View {
+        ClubThemeBackdrop(theme: theme, showMascot: false)
+            .mask(
+                LinearGradient(
+                    stops: [.init(color: .black, location: 0.4), .init(color: .clear, location: 0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .offset(y: reduceMotion ? 0 : -60 * fade)
+            .opacity(Double(1 - fade))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A faixa ligada à rolagem: só ela redesenha quando a lista rola.
+struct ScrollingClubBand: View {
+    let theme: AppThemePreset
+    @ObservedObject var scroll: BandScroll
+
+    var body: some View {
+        ClubBand(theme: theme, scrolled: scroll.offset)
+    }
+}
+
+/// Quanto a lista sob a faixa rolou, como no Android (ClubBandScroll). O iOS 16 não lê a rolagem: cada ScrollView
+/// leva um BandScrollReader no fundo do conteúdo e o .coordinateSpace(name: BandScroll.space).
+final class BandScroll: ObservableObject {
+    static let space = "bandScroll"
+    @Published var offset: CGFloat = 0
+}
+
+/// Um BandScroll por aba, como o Android: o TabView mantém as abas vizinhas vivas, e cada uma guarda a própria
+/// posição. Não publica nada; quem redesenha é só a faixa que observa o BandScroll da aba aberta.
+final class BandScrolls: ObservableObject {
+    private var byKey: [AnyHashable: BandScroll] = [:]
+
+    subscript(key: AnyHashable) -> BandScroll {
+        if let scroll = byKey[key] { return scroll }
+        let scroll = BandScroll()
+        byKey[key] = scroll
+        return scroll
+    }
+
+    /// Troca de tema recria as telas (listas no topo): a faixa volta inteira em todas as abas.
+    func reset() {
+        byKey.values.forEach { $0.offset = 0 }
+    }
+}
+
+private struct BandScrollKey: EnvironmentKey {
+    static let defaultValue: BandScroll? = nil
+}
+
+extension EnvironmentValues {
+    var bandScroll: BandScroll? {
+        get { self[BandScrollKey.self] }
+        set { self[BandScrollKey.self] = newValue }
+    }
+}
+
+/// Fundo do conteúdo do ScrollView: avisa a faixa de quanto a lista rolou. Para de publicar depois de 120 pt, onde
+/// a faixa já sumiu. Sem BandScroll no ambiente não faz nada.
+struct BandScrollReader: View {
+    @Environment(\.bandScroll) private var bandScroll
+
+    var body: some View {
+        GeometryReader { g in
+            Color.clear.onChange(of: g.frame(in: .named(BandScroll.space)).minY) { y in
+                let value = min(max(0, -y), 120)
+                if let bandScroll, bandScroll.offset != value { bandScroll.offset = value }
+            }
+        }
     }
 }
 

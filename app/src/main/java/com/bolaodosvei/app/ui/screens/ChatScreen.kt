@@ -57,8 +57,8 @@ fun ChatScreen(
 ) {
     val activeTheme = LocalBolaoTheme.current
     val haptic = LocalHapticFeedback.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
 
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()

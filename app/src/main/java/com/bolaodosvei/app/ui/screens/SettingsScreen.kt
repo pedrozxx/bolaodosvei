@@ -1,5 +1,29 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import com.bolaodosvei.app.ui.theme.legibleHex
+import com.bolaodosvei.app.ui.theme.EmeraldAccent
+import com.bolaodosvei.app.ui.components.rememberReduceMotion
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.bolaodosvei.app.ui.components.ClubBandScroll
+import com.bolaodosvei.app.ui.components.ClubBand
+import com.bolaodosvei.app.ui.components.confirmHaptic
+import com.bolaodosvei.app.ui.components.THEME_REVEAL_MS
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import java.text.Normalizer
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +80,12 @@ private enum class ThemeFilter(val label: String, val league: League?) {
     CHAMPIONS("Champions", League.CHAMPIONS_LEAGUE)
 }
 
+/** Minúsculas e sem acento, para a busca de time ("sao paulo" acha "São Paulo"). */
+private fun String.semAcento(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFD)
+        .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+        .lowercase()
+
 @Composable
 fun SettingsScreen(
     user: UserAccount,
@@ -68,22 +98,25 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
     var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
+    // A faixa acompanha a rolagem da aba aberta; a lista recomeça do topo ao trocar de aba
+    val bandScroll = remember { ClubBandScroll() }
+    LaunchedEffect(currentTab) { bandScroll.offset = 0f }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
+        // Fundo calmo, como na tela principal: padrão e mascote atrás da lista rolando pareciam defeito
+        Box(modifier = Modifier.fillMaxSize().background(activeTheme.backgroundBrush))
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Faixa do clube atrás do cabeçalho e das abas, como na tela principal
+            Box {
+            ClubBand(theme = activeTheme, modifier = Modifier.matchParentSize(), scrollPx = { bandScroll.offset })
+            Column(modifier = Modifier.statusBarsPadding()) {
             // Top Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(activeTheme.surfaceColor.copy(alpha = 0.94f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -113,8 +146,6 @@ fun SettingsScreen(
                     fontSize = 20.sp
                 )
             }
-
-            HorizontalDivider(thickness = 1.dp, color = activeTheme.borderColor.copy(alpha = 0.7f))
 
             // OriginKit Segmented Switch: Temas vs Editar Perfil
             Surface(
@@ -165,6 +196,10 @@ fun SettingsScreen(
                 }
             }
 
+            }
+            }
+
+            Box(modifier = Modifier.weight(1f).nestedScroll(bandScroll)) {
             when (currentTab) {
                 SettingsTab.THEMES -> ThemesPickerSection(
                     selectedThemeId = selectedThemeId,
@@ -178,6 +213,7 @@ fun SettingsScreen(
                     onRemoveProfilePhoto = onRemoveProfilePhoto
                 )
             }
+            }
         }
     }
 }
@@ -188,7 +224,38 @@ private fun ThemesPickerSection(
     onSelectTheme: (AppThemePreset) -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    var filter by rememberSaveable { mutableStateOf(ThemeFilter.BRASILEIRAO) }
+    // Comemoração ao escolher o time (abrir o seletor não comemora): quando a revelação termina, o escudo carimba
+    // (1,25 -> 1 com mola), o celular vibra e o nome do mascote sobe 16 dp
+    val view = LocalView.current
+    val reduceMotion = rememberReduceMotion()
+    val crestScale = remember { Animatable(1f) }
+    val mascotRise = remember { Animatable(1f) }
+    // Só a escolha feita aqui comemora (o tema que chega por login ou sincronização, não)
+    var pickedId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeTheme.id) {
+        // Uma rodada cortada no meio não deixa o escudo nem o nome do mascote pela metade
+        crestScale.snapTo(1f)
+        mascotRise.snapTo(1f)
+        if (activeTheme.id != pickedId) return@LaunchedEffect
+        pickedId = null
+        if (reduceMotion) {
+            view.confirmHaptic()
+            return@LaunchedEffect
+        }
+        mascotRise.snapTo(0f)
+        delay(THEME_REVEAL_MS.toLong())
+        view.confirmHaptic()
+        launch {
+            crestScale.snapTo(1.25f)
+            crestScale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 400f))
+        }
+        delay(80)
+        mascotRise.animateTo(1f, tween(300, easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)))
+    }
+    // Abre na liga do tema atual (o padrão cai no Brasileirão, onde ele aparece primeiro)
+    var filter by rememberSaveable {
+        mutableStateOf(ThemeFilter.entries.firstOrNull { it.league != null && it.league == activeTheme.league } ?: ThemeFilter.BRASILEIRAO)
+    }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val filteredThemes = remember(filter, searchQuery) {
@@ -196,9 +263,10 @@ private fun ThemesPickerSection(
             ThemeFilter.ALL -> ClubThemesCatalog.allThemes
             else -> listOf(DefaultAppTheme) + ClubThemesCatalog.allThemes.filter { it.league == filter.league }
         }
-        val q = searchQuery.trim()
+        // Pelo nome ou pelo mascote/apelido, sem acento: "urubu" e "timao" também acham o time
+        val q = searchQuery.trim().semAcento()
         if (q.isEmpty()) base
-        else ClubThemesCatalog.allThemes.filter { it.name.contains(q, ignoreCase = true) }
+        else ClubThemesCatalog.allThemes.filter { q in it.name.semAcento() || q in it.mascotName.semAcento() }
     }
 
     val rows = remember(filteredThemes) { filteredThemes.chunked(2) }
@@ -212,7 +280,6 @@ private fun ThemesPickerSection(
     ) {
         // Active Theme Preview Banner (Double-Nested Bento)
         item {
-            val onBannerAccent = if (activeTheme.accentColor.luminance() > 0.45f) PitchDark else Color.White
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = activeTheme.cardColor,
@@ -223,17 +290,17 @@ private fun ThemesPickerSection(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = Color.Transparent,
-                        border = BorderStroke(1.5.dp, activeTheme.accentColor),
+                        border = BorderStroke(1.5.dp, activeTheme.brandFill),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(114.dp)
                             .clip(RoundedCornerShape(14.dp))
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            ClubThemeBackdrop(theme = activeTheme, showLargeMascot = false)
+                        // Altura mínima, não fixa: com a fonte grande do sistema o cartão cresce em vez de cortar o texto
+                        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 114.dp)) {
+                            ClubThemeBackdrop(theme = activeTheme, modifier = Modifier.matchParentSize())
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .matchParentSize()
                                     .background(
                                         Brush.horizontalGradient(
                                             colors = listOf(
@@ -246,35 +313,33 @@ private fun ThemesPickerSection(
                             )
                             Row(
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .fillMaxWidth()
+                                    .heightIn(min = 114.dp)
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (activeTheme.logoUrl.isNotBlank()) {
-                                    TeamCrest(
-                                        teamName = activeTheme.name,
-                                        shortName = activeTheme.name.take(3),
-                                        logoUrl = activeTheme.logoUrl,
-                                        colorHex = activeTheme.accentHex,
-                                        size = 44.dp
-                                    )
-                                } else {
-                                    BolaoLogoBadge(size = 44.dp)
+                                Box(modifier = Modifier.graphicsLayer { scaleX = crestScale.value; scaleY = crestScale.value }) {
+                                    if (activeTheme.logoUrl.isNotBlank()) {
+                                        TeamCrest(
+                                            teamName = activeTheme.name,
+                                            shortName = activeTheme.name.take(3),
+                                            logoUrl = activeTheme.logoUrl,
+                                            colorHex = activeTheme.accentHex,
+                                            size = 44.dp
+                                        )
+                                    } else {
+                                        BolaoLogoBadge(size = 44.dp)
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f).padding(end = 68.dp)) {
-                                    Surface(
-                                        color = activeTheme.accentColor,
-                                        shape = CircleShape
-                                    ) {
-                                        Text(
-                                            text = "TEMA ATIVO",
-                                            color = onBannerAccent,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Black,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
+                                    Text(
+                                        text = "TEMA ATIVO",
+                                        color = activeTheme.textSecondaryColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = activeTheme.name,
@@ -286,23 +351,38 @@ private fun ThemesPickerSection(
                                     )
                                     Text(
                                         text = activeTheme.mascotName,
-                                        color = activeTheme.accentColor,
-                                        fontSize = 11.sp,
+                                        color = activeTheme.brandText,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = mascotRise.value
+                                            translationY = (1f - mascotRise.value) * 16.dp.toPx()
+                                        }
                                     )
                                     Spacer(modifier = Modifier.height(5.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        listOf(Color(activeTheme.gradientMidHex), activeTheme.accentColor, activeTheme.secondaryColor).forEach { swatch ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .clip(CircleShape)
-                                                    .background(swatch)
-                                                    .border(0.8.dp, activeTheme.borderColor, CircleShape)
+                                    // Prévia de uso no lugar das bolinhas de cor: a seleção como ela fica no app
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clearAndSetSemantics { }
+                                    ) {
+                                        Surface(color = activeTheme.brandFill, shape = CircleShape) {
+                                            Text(
+                                                text = "Hoje",
+                                                color = activeTheme.onBrandFill,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                             )
                                         }
+                                        Text(
+                                            text = "Amanhã",
+                                            color = activeTheme.textSecondaryColor,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                        )
                                     }
                                 }
                             }
@@ -317,7 +397,7 @@ private fun ThemesPickerSection(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Buscar time (ex: Flamengo, Arsenal, Bayern...)", fontSize = 12.sp) },
+                placeholder = { Text("Buscar time ou mascote", fontSize = 14.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = activeTheme.textSecondaryColor) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -341,23 +421,15 @@ private fun ThemesPickerSection(
                     )
                 ) { f ->
                     val selected = f == filter && searchQuery.isBlank()
-                    val pillBg = when {
-                        selected && activeTheme.isLightTheme -> Color(0xFF09090B)
-                        selected -> Color.White
-                        else -> activeTheme.cardColor
-                    }
-                    val pillFg = when {
-                        selected && activeTheme.isLightTheme -> Color.White
-                        selected -> Color(0xFF09090B)
-                        else -> activeTheme.textSecondaryColor
-                    }
+                    val pillBg = if (selected) activeTheme.brandFill else activeTheme.cardColor
+                    val pillFg = if (selected) activeTheme.onBrandFill else activeTheme.textSecondaryColor
                     Surface(
                         shape = CircleShape,
                         color = pillBg,
                         border = BorderStroke(1.dp, if (selected) pillBg else activeTheme.borderColor),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable {
+                            .selectable(selected = selected, role = Role.Tab) {
                                 filter = f
                                 searchQuery = ""
                             }
@@ -371,10 +443,10 @@ private fun ThemesPickerSection(
                                 ThemeFilter.CHAMPIONS -> "Champions"
                             },
                             color = pillFg,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -382,7 +454,7 @@ private fun ThemesPickerSection(
         }
 
         // 2-column grid of club theme cards
-        items(rows) { pair ->
+        items(rows, key = { pair -> pair.first().id }) { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -391,13 +463,25 @@ private fun ThemesPickerSection(
                     ClubThemeCard(
                         preset = preset,
                         isSelected = preset.id == selectedThemeId,
-                        onClick = { onSelectTheme(preset) },
+                        onClick = { if (preset.id != selectedThemeId && preset.id != pickedId) { pickedId = preset.id; onSelectTheme(preset) } },
                         modifier = Modifier.weight(1f)
                     )
                 }
                 if (pair.size == 1) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
+            }
+        }
+
+        if (filteredThemes.isEmpty()) {
+            item {
+                Text(
+                    text = "Nenhum time com “${searchQuery.trim()}”. Tente o nome do mascote (ex: Urubu, Galo) ou outra grafia.",
+                    color = activeTheme.textSecondaryColor,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 24.dp)
+                )
             }
         }
     }
@@ -410,25 +494,27 @@ private fun ClubThemeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val onPresetAccent = if (preset.accentColor.luminance() > 0.45f) PitchDark else Color.White
+    val borderColor by animateColorAsState(
+        if (isSelected) preset.brandFill else preset.borderColor, tween(150), label = "bordaDoTema"
+    )
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) preset.accentColor else preset.borderColor
+            color = borderColor
         ),
         modifier = modifier
-            .height(132.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable { onClick() }
+            // Selecionável, não só clicável: o TalkBack diz qual tema está ativo
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            ClubThemeBackdrop(theme = preset, showLargeMascot = false)
+        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp)) {
+            ClubThemeBackdrop(theme = preset, modifier = Modifier.matchParentSize())
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
@@ -442,19 +528,25 @@ private fun ClubThemeCard(
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = 132.dp)
                     .padding(11.dp)
             ) {
-                if (isSelected) {
+                // Selo ATIVO entra com mola (0,85 -> 1 e opacidade) quando o tema é escolhido; sai em fade
+                AnimatedVisibility(
+                    visible = isSelected,
+                    enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 400f), initialScale = 0.85f) + fadeIn(tween(120)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
                     Surface(
                         shape = CircleShape,
-                        color = preset.accentColor,
-                        modifier = Modifier.align(Alignment.TopEnd)
+                        color = preset.brandFill
                     ) {
                         Text(
                             text = "ATIVO",
-                            color = onPresetAccent,
-                            fontSize = 8.sp,
+                            color = preset.onBrandFill,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
@@ -464,7 +556,7 @@ private fun ClubThemeCard(
                 Column(
                     verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
-                        .fillMaxHeight()
+                        .heightIn(min = 110.dp)
                         .padding(end = if (preset.mascotType != ClubMascotType.NONE) 66.dp else 0.dp)
                 ) {
                     if (preset.logoUrl.isNotBlank()) {
@@ -483,18 +575,18 @@ private fun ClubThemeCard(
                         Text(
                             text = preset.name,
                             color = preset.textPrimaryColor,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = preset.mascotName,
-                            color = preset.accentColor,
-                            fontSize = 10.sp,
+                            color = preset.brandText,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
-                            lineHeight = 12.sp,
+                            lineHeight = 15.sp,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -513,13 +605,14 @@ private fun EditProfileSection(
     onRemoveProfilePhoto: () -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
-    val ctaBg = if (activeTheme.isLightTheme) Color(0xFF09090B) else Color.White
-    val ctaFg = if (activeTheme.isLightTheme) Color.White else Color(0xFF09090B)
+    val ctaBg = activeTheme.brandFill
+    val ctaFg = activeTheme.onBrandFill
 
     var name by rememberSaveable(user.id, user.name) { mutableStateOf(user.name) }
     var selectedColor by rememberSaveable(user.id, user.avatarColorHex) { mutableLongStateOf(user.avatarColorHex) }
     var selectedLeague by rememberSaveable(user.id, user.favoriteLeague) { mutableStateOf(user.favoriteLeague) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var statusOk by remember { mutableStateOf(true) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -677,7 +770,9 @@ private fun EditProfileSection(
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = statusMsg!!,
-                                    color = activeTheme.accentColor,
+                                    // Sucesso em verde e erro em vermelho legíveis no tema (a cor do clube verde fazia o erro parecer sucesso)
+                                    color = if (statusOk) EmeraldAccent
+                                    else Color(legibleHex(0xFFFF3D57L, listOf(activeTheme.cardHex, activeTheme.surfaceHex))),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -687,6 +782,7 @@ private fun EditProfileSection(
                             Button(
                                 onClick = {
                                     val res = onSave(name, selectedColor, selectedLeague)
+                                    statusOk = res.isSuccess
                                     statusMsg = res.fold(
                                         onSuccess = { "Alterações salvas!" },
                                         onFailure = { it.message ?: "Erro ao salvar" }
