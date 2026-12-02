@@ -61,12 +61,14 @@ val LocalBolaoTheme = staticCompositionLocalOf { DefaultAppTheme }
 @Composable
 fun BolaoDosVeiTheme(
     themePreset: AppThemePreset = DefaultAppTheme,
+    /** Ícones escuros nas barras do sistema: só quando o que está atrás delas é o fundo claro do tema. */
+    lightSystemBars: Boolean = themePreset.isLightTheme,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (themePreset.isLightTheme) {
         lightColorScheme(
-            primary = themePreset.accentColor,
-            onPrimary = Color.White,
+            primary = themePreset.brandText,
+            onPrimary = Color(readableOnHex(themePreset.brandTextHex)),
             secondary = themePreset.secondaryColor,
             onSecondary = Color.White,
             tertiary = LiveRed,
@@ -80,8 +82,8 @@ fun BolaoDosVeiTheme(
         )
     } else {
         darkColorScheme(
-            primary = themePreset.accentColor,
-            onPrimary = Color(0xFF050507),
+            primary = themePreset.brandText,
+            onPrimary = Color(readableOnHex(themePreset.brandTextHex)),
             secondary = themePreset.secondaryColor,
             onSecondary = Color(0xFF1A1500),
             tertiary = LiveRed,
@@ -103,8 +105,8 @@ fun BolaoDosVeiTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = themePreset.isLightTheme
-                isAppearanceLightNavigationBars = themePreset.isLightTheme
+                isAppearanceLightStatusBars = lightSystemBars
+                isAppearanceLightNavigationBars = lightSystemBars
             }
         }
     }

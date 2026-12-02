@@ -463,7 +463,7 @@ private fun ThemesPickerSection(
                     ClubThemeCard(
                         preset = preset,
                         isSelected = preset.id == selectedThemeId,
-                        onClick = { if (preset.id != selectedThemeId) { pickedId = preset.id; onSelectTheme(preset) } },
+                        onClick = { if (preset.id != selectedThemeId && preset.id != pickedId) { pickedId = preset.id; onSelectTheme(preset) } },
                         modifier = Modifier.weight(1f)
                     )
                 }

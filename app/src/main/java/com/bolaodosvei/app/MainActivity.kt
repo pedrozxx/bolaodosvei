@@ -112,7 +112,11 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         ClubThemesCatalog.findById(state.selectedThemeId)
     }
 
-    BolaoDosVeiTheme(themePreset = activeTheme) {
+    var showSplashIntro by rememberSaveable { mutableStateOf(true) }
+    // Ícones escuros nas barras só sobre o fundo claro do tema: splash, login e gol são escuros em qualquer tema
+    val lightBars = activeTheme.isLightTheme && state.currentUser != null && !showSplashIntro && state.activeGoalEvent == null
+
+    BolaoDosVeiTheme(themePreset = activeTheme, lightSystemBars = lightBars) {
         var currentTab by rememberSaveable { mutableStateOf(MainTab.BOLAO) }
         val pagerState = rememberPagerState(initialPage = currentTab.ordinal) { MainTab.entries.size }
         val coroutineScope = rememberCoroutineScope()
@@ -122,7 +126,6 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         // Recriada ao voltar de Configurações, que descarta as listas; a sub-aba do Grupo começa do topo.
         val bandScrolls = remember(showSettings) { List(MainTab.entries.size) { ClubBandScroll() } }
         LaunchedEffect(groupSubTab) { bandScrolls[MainTab.PERFIL.ordinal].offset = 0f }
-        var showSplashIntro by rememberSaveable { mutableStateOf(true) }
         var bolaoLeagueFilter by rememberSaveable { mutableStateOf<League?>(null) }
         val equippedFrameAccentHex = remember(state.shopState.equippedFrameId) {
             ShopCatalog.findById(state.shopState.equippedFrameId)?.accentHex

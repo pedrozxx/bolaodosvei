@@ -227,7 +227,6 @@ struct ContentView: View {
                             .tag(AppTab.group)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    .onChange(of: viewModel.selectedThemeId) { _ in bandScrolls.reset() }
                     .animation(.spring(response: 0.3, dampingFraction: 0.86), value: selectedTab)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -262,6 +261,8 @@ struct ContentView: View {
         }
         // Trocar o tema recria as telas, que releem as cores do ObsidianTheme.
         .id(viewModel.selectedThemeId)
+        // Fora do .id (lá dentro ele nasceria com o valor novo e nunca dispararia): as telas recriadas voltam ao topo
+        .onChange(of: viewModel.selectedThemeId) { _ in bandScrolls.reset() }
         // Fora do .id: trocar o tema não recria a tela de Configurações (busca, filtro e edição ficam).
         .sheet(isPresented: $viewModel.showSettings) {
             SettingsSheet().environmentObject(viewModel)
@@ -523,7 +524,10 @@ private struct ThemePickerSection: View {
             leagueFilter = filters.contains(league) && league != nil ? league : .brasileirao
             ThemeReveal.trackTouches()
         }
-        .onDisappear { ThemeReveal.stopTrackingTouches() }
+        .onDisappear {
+            ThemeReveal.stopTrackingTouches()
+            celebration += 1 // fechou o seletor: a comemoração pendente não vibra mais
+        }
         .onChange(of: viewModel.selectedThemeId) { id in
             guard id == pickedId else { return }
             pickedId = nil
