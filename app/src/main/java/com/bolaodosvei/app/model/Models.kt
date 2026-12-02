@@ -115,7 +115,11 @@ data class Match(
     val lastScorer: String? = null,
     val isLiveApi: Boolean = false,
     val dayOffset: Int = 0,
-    val dateLabel: String = "Hoje"
+    val dateLabel: String = "Hoje",
+    /** Horário marcado do jogo (epoch ms) vindo da ESPN; 0 = desconhecido. */
+    val kickoffEpochMillis: Long = 0L,
+    /** Adiado ou cancelado: a ESPN manda "post" sem completed=true (e a hora antiga continua no jogo). */
+    val postponed: Boolean = false
 )
 
 data class StandingRow(
@@ -146,6 +150,34 @@ data class Prediction(
     val awayScore: Int,
     val isJoker: Boolean = false
 )
+
+/**
+ * Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em
+ * memória (app que ainda não atualizou) deixava palpitar com o jogo rolando. Igual em Models.swift.
+ */
+fun isPredictionLocked(match: Match, nowMillis: Long = System.currentTimeMillis()): Boolean =
+    match.status != MatchStatus.SCHEDULED || (match.kickoffEpochMillis > 0 && nowMillis >= match.kickoffEpochMillis)
+
+/**
+ * Coringa é um por dia. Se o do dia já está num jogo que começou (pelo status OU pela hora, como o palpite),
+ * ele não muda de lugar: aquele jogo pode já ter pago o 2x na loja (o crédito não volta atrás), e trocar o
+ * Coringa de lugar vendo o jogo rolar não vale. Só o jogo adiado ([Match.postponed], dito pela ESPN) e ainda
+ * agendado solta o Coringa: fica com a hora antiga e não paga nada. Adiado tratado como encerrado (sem a correção
+ * do jogo adiado) já pagou o 2x, então segura.
+ * Devolve o jogo que segura o Coringa, ou null se ele pode ir para [targetId]. Igual em Models.swift.
+ */
+fun lockedJokerOfDay(
+    targetId: String,
+    sameDay: List<Match>,
+    predictions: Map<String, Prediction>,
+    nowMillis: Long = System.currentTimeMillis()
+): Match? = sameDay.firstOrNull {
+    val postponedAndUnpaid = it.postponed && it.status == MatchStatus.SCHEDULED
+    it.id != targetId && predictions[it.id]?.isJoker == true && !postponedAndUnpaid && isPredictionLocked(it, nowMillis)
+}
+
+/** Adiado ou cancelado no formato da ESPN: "post" sem completed=true ([completed] null = campo ausente). */
+fun espnPostponed(state: String, completed: Boolean?): Boolean = state == "post" && completed != true
 
 data class UserAccount(
     val id: String,
@@ -484,7 +516,6 @@ fun isNewerVersion(latest: String, current: String): Boolean {
     }
     return false
 }
-
 /**
  * Status do jogo a partir da ESPN. "post" sozinho não quer dizer encerrado: jogo adiado ou cancelado vem
  * como "post" com completed=false e placar 0x0, e antes virava FINISHED e pagava pontos. Igual em Models.swift.
@@ -495,6 +526,7 @@ fun espnMatchStatus(state: String, detail: String, completed: Boolean): MatchSta
     state == "post" && completed -> MatchStatus.FINISHED
     else -> MatchStatus.SCHEDULED
 }
+
 /** Filtro "Anteriores": dos encerrados (fetchPastMatches só traz esses), os que você palpitou, do mais recente para o mais antigo. */
 fun pastPredictionHistory(past: List<Match>, predictions: Map<String, Prediction>): List<Match> =
     past.filter { predictions.containsKey(it.id) }

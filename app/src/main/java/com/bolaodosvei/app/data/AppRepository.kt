@@ -1531,7 +1531,10 @@ class AppRepository(context: Context) {
                         stadium = venue,
                         isLiveApi = true,
                         dayOffset = dayOffset,
-                        dateLabel = dateLabel
+                        dateLabel = dateLabel,
+                        // Horário provisório da ESPN (timeValid=false) não serve para travar: decide o status.
+                        kickoffEpochMillis = if (comp.optBoolean("timeValid", true)) parsedDate?.time ?: 0L else 0L,
+                        postponed = espnPostponed(state, typeObj?.takeIf { it.has("completed") }?.optBoolean("completed"))
                     )
                 )
             }

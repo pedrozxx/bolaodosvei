@@ -936,7 +936,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val user = stateSnap.currentUser ?: return
         val allKnownMatches = (stateSnap.upcomingMatches + stateSnap.matches).distinctBy { it.id }
         val targetMatch = allKnownMatches.firstOrNull { it.id == matchId }
-        if (targetMatch != null && targetMatch.status != MatchStatus.SCHEDULED) {
+        if (targetMatch != null && isPredictionLocked(targetMatch)) {
             showBanner("Palpite travado: o jogo já começou!")
             return
         }
@@ -946,7 +946,12 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         // null = só o placar mudou: mantém o Coringa que já estava no palpite (igual ao iOS)
         val finalJoker = isJoker ?: stateSnap.userPredictions[matchId]?.isJoker ?: false
         val targetDayOffset = targetMatch?.dayOffset ?: 0
-        val sameDayIds = allKnownMatches.filter { it.dayOffset == targetDayOffset }.map { it.id }.toSet()
+        val sameDayMatches = allKnownMatches.filter { it.dayOffset == targetDayOffset }
+        if (finalJoker && lockedJokerOfDay(matchId, sameDayMatches, stateSnap.userPredictions) != null) {
+            showBanner("Seu Coringa de hoje já está num jogo que começou: ele não muda mais de lugar.")
+            return
+        }
+        val sameDayIds = sameDayMatches.map { it.id }.toSet()
 
         val updatedPreds = stateSnap.userPredictions.toMutableMap().apply {
             if (finalJoker) {
@@ -1011,7 +1016,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleJoker(matchId: String) {
         val stateSnap = _uiState.value
         val targetMatch = (stateSnap.upcomingMatches + stateSnap.matches).firstOrNull { it.id == matchId }
-        if (targetMatch != null && targetMatch.status != MatchStatus.SCHEDULED) {
+        if (targetMatch != null && isPredictionLocked(targetMatch)) {
             showBanner("Palpite travado: o jogo já começou!")
             return
         }
