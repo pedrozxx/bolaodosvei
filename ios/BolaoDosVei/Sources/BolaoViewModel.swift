@@ -11,7 +11,6 @@ final class BolaoViewModel: ObservableObject {
     @Published var authError: String?
 
     // Theme & Notifications
-    @Published var selectedTheme: ClubThemePreset = .obsidian
     @Published var notificationSettings: NotificationSettings = NotificationSettings()
 
     // Matches & Standings
@@ -74,7 +73,38 @@ final class BolaoViewModel: ObservableObject {
     @Published var availableUpdate: AppUpdateInfo?
     private var bannerDismissTask: Task<Void, Never>?
 
+    /// Tema de clube escolhido em Configurações (vale para o aparelho, como no Android).
+    @Published var selectedThemeId: String = BolaoViewModel.savedThemeId() {
+        didSet { ActiveTheme.preset = ClubThemesCatalog.findById(selectedThemeId) }
+    }
+
+    var activeTheme: AppThemePreset { ClubThemesCatalog.findById(selectedThemeId) }
+    /// O nome que a UI da v1.2 usa: o tema completo (cor de destaque, sigla, fundo e cores).
+    var selectedTheme: AppThemePreset { activeTheme }
+
+    /// Configurações aberta (pela engrenagem ou pelo atalho "Tema do Clube"); fica fora do .id do tema.
+    @Published var showSettings = false
+
+    /// Tema salvo. Quem vinha dos 5 temas da v1.2 (chave antiga) cai no mesmo clube entre os 68.
+    private static func savedThemeId() -> String {
+        let defaults = UserDefaults.standard
+        if let id = defaults.string(forKey: "selected_theme_id") { return id }
+        switch defaults.string(forKey: "selected_club_theme_id") {
+        case "flamengo": return "bra_fla"
+        case "palmeiras": return "bra_pal"
+        case "real_madrid": return "esp_rma"
+        default: return ClubThemesCatalog.defaultTheme.id
+        }
+    }
+
+    func selectTheme(_ theme: AppThemePreset) {
+        UserDefaults.standard.set(theme.id, forKey: "selected_theme_id")
+        selectedThemeId = theme.id
+        showBanner("Tema aplicado: \(theme.name)")
+    }
+
     init() {
+        ActiveTheme.preset = ClubThemesCatalog.findById(selectedThemeId)
         bootstrap()
     }
 
@@ -84,7 +114,6 @@ final class BolaoViewModel: ObservableObject {
         currentUser = user
         roomCode = savedRoom
         roomPin = repository.loadRoomPin()
-        selectedTheme = repository.loadSelectedTheme()
         notificationSettings = repository.loadNotificationSettings()
         currentWeekLabel = repository.currentWeekLabel()
         lastWeekResult = repository.loadLastWeekResult()
@@ -157,12 +186,6 @@ final class BolaoViewModel: ObservableObject {
     }
 
     // MARK: - Theme & Local Kickoff Notifications (UNUserNotificationCenter)
-
-    func selectTheme(_ theme: ClubThemePreset) {
-        selectedTheme = theme
-        repository.saveSelectedTheme(theme)
-        showBanner("Tema \(theme.displayName) aplicado!")
-    }
 
     func toggleLeagueNotification(_ league: League, enabled: Bool) {
         notificationSettings.enabledLeagues[league] = enabled
@@ -661,10 +684,18 @@ final class BolaoViewModel: ObservableObject {
 
     // MARK: - Chat
 
+    /// Contador, não Bool: ao trocar o tema a tela do chat é recriada, e o onAppear da nova pode vir antes
+    /// do onDisappear da velha (com Bool, o polling parava com o chat aberto).
+    private var chatScreensVisible = 0
+
     func setChatScreenVisible(_ visible: Bool) {
-        chatPollingTask?.cancel()
-        chatPollingTask = nil
-        guard visible else { return }
+        chatScreensVisible = max(0, chatScreensVisible + (visible ? 1 : -1))
+        guard chatScreensVisible > 0 else {
+            chatPollingTask?.cancel()
+            chatPollingTask = nil
+            return
+        }
+        guard chatPollingTask == nil else { return }
         chatPollingTask = Task {
             while !Task.isCancelled {
                 await refreshChat()

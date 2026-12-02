@@ -256,15 +256,6 @@ final class AppRepository {
 
     // MARK: - Club Theme & Notification Settings Persistence
 
-    func loadSelectedTheme() -> ClubThemePreset {
-        let raw = defaults.string(forKey: "selected_club_theme_id") ?? ClubThemePreset.obsidian.rawValue
-        return ClubThemePreset(rawValue: raw) ?? .obsidian
-    }
-
-    func saveSelectedTheme(_ theme: ClubThemePreset) {
-        defaults.set(theme.rawValue, forKey: "selected_club_theme_id")
-    }
-
     func loadNotificationSettings() -> NotificationSettings {
         var map: [League: Bool] = [:]
         for league in League.allCases {

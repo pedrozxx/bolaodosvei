@@ -491,50 +491,6 @@ func computeMatchOracle(match: Match, standings: [StandingRow]) -> MatchOracle {
     )
 }
 
-enum ClubThemePreset: String, CaseIterable, Identifiable, Codable {
-    case obsidian = "obsidian"
-    case flamengo = "flamengo"
-    case palmeiras = "palmeiras"
-    case realMadrid = "real_madrid"
-    case champions = "champions"
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .obsidian: return "Obsidian"
-        case .flamengo: return "Flamengo"
-        case .palmeiras: return "Palmeiras"
-        case .realMadrid: return "Real Madrid"
-        case .champions: return "Champions"
-        }
-    }
-
-    var accentHex: UInt32 {
-        switch self {
-        case .obsidian: return 0x00E676
-        case .flamengo: return 0xEF4444
-        case .palmeiras: return 0x22C55E
-        case .realMadrid: return 0xF59E0B
-        case .champions: return 0x38BDF8
-        }
-    }
-
-    var accentColor: Color {
-        Color(rgbHex: accentHex)
-    }
-
-    var badgeTag: String {
-        switch self {
-        case .obsidian: return "OBS"
-        case .flamengo: return "FLA"
-        case .palmeiras: return "PAL"
-        case .realMadrid: return "RMA"
-        case .champions: return "UCL"
-        }
-    }
-}
-
 struct NotificationSettings: Hashable {
     var enabledLeagues: [League: Bool]
 
