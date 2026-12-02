@@ -23,7 +23,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -106,6 +109,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
 
     BolaoDosVeiTheme(themePreset = activeTheme) {
         var currentTab by rememberSaveable { mutableStateOf(MainTab.BOLAO) }
+        val pagerState = rememberPagerState(initialPage = currentTab.ordinal) { MainTab.entries.size }
+        val coroutineScope = rememberCoroutineScope()
         var groupSubTab by rememberSaveable { mutableStateOf(GroupSubTab.AMIGOS) }
         var showSettings by rememberSaveable { mutableStateOf(false) }
         var showSplashIntro by rememberSaveable { mutableStateOf(true) }
@@ -146,8 +151,17 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                 Box(
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    LaunchedEffect(pagerState.currentPage) {
+                        val targetTab = MainTab.entries.getOrNull(pagerState.currentPage)
+                        if (targetTab != null && targetTab != currentTab) {
+                            currentTab = targetTab
+                        }
+                    }
                     LaunchedEffect(currentTab) {
                         viewModel.setChatScreenVisible(currentTab == MainTab.CHAT)
+                        if (pagerState.currentPage != currentTab.ordinal) {
+                            pagerState.scrollToPage(currentTab.ordinal)
+                        }
                     }
             // Unique Club Backdrop: custom club pattern + vector mascot + giant crest watermark
             ClubThemeBackdrop(theme = activeTheme, showLargeMascot = true)
@@ -271,12 +285,14 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     }
                 }
             ) { innerPadding ->
-                Box(
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                ) {
-                    when (currentTab) {
+                ) { page ->
+                    when (MainTab.entries[page]) {
                         MainTab.BOLAO -> MatchesAndPredictionsScreen(
                             matches = state.matches,
                             upcomingMatches = state.upcomingMatches,
@@ -429,7 +445,12 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 modifier = Modifier.selectable(
                                     selected = selected,
                                     role = Role.Tab,
-                                    onClick = { currentTab = tab }
+                                    onClick = {
+                                        currentTab = tab
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(tab.ordinal)
+                                        }
+                                    }
                                 )
                             ) {
                                 Row(

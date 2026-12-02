@@ -151,20 +151,20 @@ struct ContentView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 6)
 
-                    Group {
-                        switch selectedTab {
-                        case .bolao:
-                            BolaoMatchesView()
-                        case .standings:
-                            StandingsView()
-                        case .chat:
-                            ChatRoomView()
-                        case .shop:
-                            ShopAndChallengesView()
-                        case .group:
-                            GroupAndProfileView()
-                        }
+                    TabView(selection: $selectedTab) {
+                        BolaoMatchesView()
+                            .tag(AppTab.bolao)
+                        StandingsView()
+                            .tag(AppTab.standings)
+                        ChatRoomView()
+                            .tag(AppTab.chat)
+                        ShopAndChallengesView()
+                            .tag(AppTab.shop)
+                        GroupAndProfileView()
+                            .tag(AppTab.group)
                     }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .animation(.spring(response: 0.3, dampingFraction: 0.86), value: selectedTab)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 

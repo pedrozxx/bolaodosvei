@@ -34,8 +34,8 @@ android {
         applicationId = "com.bolaodosvei.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.2.5"
+        versionCode = 9
+        versionName = "1.2.6"
 
         vectorDrawables {
             useSupportLibrary = true
