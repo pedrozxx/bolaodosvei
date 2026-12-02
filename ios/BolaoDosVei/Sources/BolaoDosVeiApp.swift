@@ -8,7 +8,7 @@ struct BolaoDosVeiApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(viewModel)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(viewModel.activeTheme.isLightTheme ? .light : .dark)
         }
     }
 }
