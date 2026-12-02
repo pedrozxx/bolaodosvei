@@ -1,5 +1,8 @@
 package com.bolaodosvei.app
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.bolaodosvei.app.ui.components.ClubBandScroll
+import com.bolaodosvei.app.ui.components.ThemeRevealHost
 import com.bolaodosvei.app.ui.components.TeamCrest
 import com.bolaodosvei.app.ui.components.ClubBand
 import com.bolaodosvei.app.ui.theme.contrastOnAccent
@@ -113,6 +116,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
     BolaoDosVeiTheme(themePreset = activeTheme) {
         var currentTab by rememberSaveable { mutableStateOf(MainTab.BOLAO) }
         val pagerState = rememberPagerState(initialPage = currentTab.ordinal) { MainTab.entries.size }
+        // Rolagem de cada aba, para a faixa do clube acompanhar a da aba aberta (o pager guarda a posição de cada uma)
+        val bandScrolls = remember { List(MainTab.entries.size) { ClubBandScroll() } }
         val coroutineScope = rememberCoroutineScope()
         var groupSubTab by rememberSaveable { mutableStateOf(GroupSubTab.AMIGOS) }
         var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -125,6 +130,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
 
         val user = state.currentUser
 
+        // A troca de tema nasce do toque: revelação circular a partir do cartão escolhido (ThemeReveal.kt)
+        ThemeRevealHost { changeTheme ->
         Box(modifier = Modifier.fillMaxSize()) {
             if (user == null) {
                 LoginScreen(
@@ -142,7 +149,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     user = user,
                     selectedThemeId = state.selectedThemeId,
                     equippedFrameAccentHex = equippedFrameAccentHex,
-                    onSelectTheme = { preset -> viewModel.selectTheme(preset.id, preset.name) },
+                    onSelectTheme = { preset -> changeTheme { viewModel.selectTheme(preset.id, preset.name) } },
                     onUpdateProfile = { name, colorHex, league ->
                         viewModel.updateProfile(name, colorHex, league)
                     },
@@ -173,7 +180,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                 containerColor = Color.Transparent,
                 topBar = {
                     Box {
-                    ClubBand(theme = activeTheme, modifier = Modifier.matchParentSize())
+                    ClubBand(theme = activeTheme, modifier = Modifier.matchParentSize(), scrollPx = { bandScrolls[pagerState.currentPage].offset })
                     Column(modifier = Modifier.statusBarsPadding()) {
                         // Cabeçalho sobre a faixa do clube (sem fundo próprio: o clube aparece aqui, sempre visível)
                         Column(
@@ -302,6 +309,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) { page ->
+                    Box(modifier = Modifier.nestedScroll(bandScrolls[page])) {
                     when (MainTab.entries[page]) {
                         MainTab.BOLAO -> MatchesAndPredictionsScreen(
                             matches = state.matches,
@@ -419,6 +427,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
@@ -544,6 +553,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     onFinished = { showSplashIntro = false }
                 )
             }
+        }
         }
     }
 }

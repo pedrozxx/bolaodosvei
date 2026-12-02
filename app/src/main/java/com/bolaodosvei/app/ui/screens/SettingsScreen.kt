@@ -1,5 +1,24 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.bolaodosvei.app.ui.components.ClubBandScroll
+import com.bolaodosvei.app.ui.components.ClubBand
+import com.bolaodosvei.app.ui.components.confirmHaptic
+import com.bolaodosvei.app.ui.components.THEME_REVEAL_MS
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import java.text.Normalizer
 import androidx.compose.foundation.selection.selectable
@@ -79,20 +98,22 @@ fun SettingsScreen(
     val ctaBg = activeTheme.brandFill
     val ctaFg = activeTheme.onBrandFill
     var currentTab by rememberSaveable { mutableStateOf(SettingsTab.THEMES) }
+    // A faixa acompanha a rolagem da aba aberta; a lista recomeça do topo ao trocar de aba
+    val bandScroll = remember { ClubBandScroll() }
+    LaunchedEffect(currentTab) { bandScroll.offset = 0f }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Fundo calmo, como na tela principal: padrão e mascote atrás da lista rolando pareciam defeito
         Box(modifier = Modifier.fillMaxSize().background(activeTheme.backgroundBrush))
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Faixa do clube atrás do cabeçalho e das abas, como na tela principal
+            Box {
+            ClubBand(theme = activeTheme, modifier = Modifier.matchParentSize(), scrollPx = { bandScroll.offset })
+            Column(modifier = Modifier.statusBarsPadding()) {
             // Top Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(activeTheme.surfaceColor.copy(alpha = 0.94f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -122,8 +143,6 @@ fun SettingsScreen(
                     fontSize = 20.sp
                 )
             }
-
-            HorizontalDivider(thickness = 1.dp, color = activeTheme.borderColor.copy(alpha = 0.7f))
 
             // OriginKit Segmented Switch: Temas vs Editar Perfil
             Surface(
@@ -174,6 +193,10 @@ fun SettingsScreen(
                 }
             }
 
+            }
+            }
+
+            Box(modifier = Modifier.weight(1f).nestedScroll(bandScroll)) {
             when (currentTab) {
                 SettingsTab.THEMES -> ThemesPickerSection(
                     selectedThemeId = selectedThemeId,
@@ -187,6 +210,7 @@ fun SettingsScreen(
                     onRemoveProfilePhoto = onRemoveProfilePhoto
                 )
             }
+            }
         }
     }
 }
@@ -197,6 +221,25 @@ private fun ThemesPickerSection(
     onSelectTheme: (AppThemePreset) -> Unit
 ) {
     val activeTheme = LocalBolaoTheme.current
+    // Comemoração ao escolher o time (abrir o seletor não comemora): quando a revelação termina, o escudo carimba
+    // (1,25 -> 1 com mola), o celular vibra e o nome do mascote sobe 16 dp
+    val view = LocalView.current
+    val crestScale = remember { Animatable(1f) }
+    val mascotRise = remember { Animatable(1f) }
+    var celebratedId by remember { mutableStateOf(activeTheme.id) }
+    LaunchedEffect(activeTheme.id) {
+        if (activeTheme.id == celebratedId) return@LaunchedEffect
+        celebratedId = activeTheme.id
+        mascotRise.snapTo(0f)
+        delay(THEME_REVEAL_MS.toLong())
+        view.confirmHaptic()
+        launch {
+            crestScale.snapTo(1.25f)
+            crestScale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 400f))
+        }
+        delay(80)
+        mascotRise.animateTo(1f, tween(300, easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)))
+    }
     // Abre na liga do tema atual (o padrão cai no Brasileirão, onde ele aparece primeiro)
     var filter by rememberSaveable {
         mutableStateOf(ThemeFilter.entries.firstOrNull { it.league != null && it.league == activeTheme.league } ?: ThemeFilter.BRASILEIRAO)
@@ -263,16 +306,18 @@ private fun ThemesPickerSection(
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (activeTheme.logoUrl.isNotBlank()) {
-                                    TeamCrest(
-                                        teamName = activeTheme.name,
-                                        shortName = activeTheme.name.take(3),
-                                        logoUrl = activeTheme.logoUrl,
-                                        colorHex = activeTheme.accentHex,
-                                        size = 44.dp
-                                    )
-                                } else {
-                                    BolaoLogoBadge(size = 44.dp)
+                                Box(modifier = Modifier.graphicsLayer { scaleX = crestScale.value; scaleY = crestScale.value }) {
+                                    if (activeTheme.logoUrl.isNotBlank()) {
+                                        TeamCrest(
+                                            teamName = activeTheme.name,
+                                            shortName = activeTheme.name.take(3),
+                                            logoUrl = activeTheme.logoUrl,
+                                            colorHex = activeTheme.accentHex,
+                                            size = 44.dp
+                                        )
+                                    } else {
+                                        BolaoLogoBadge(size = 44.dp)
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f).padding(end = 68.dp)) {
@@ -298,7 +343,11 @@ private fun ThemesPickerSection(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = mascotRise.value
+                                            translationY = (1f - mascotRise.value) * 16.dp.toPx()
+                                        }
                                     )
                                     Spacer(modifier = Modifier.height(5.dp))
                                     // Prévia de uso no lugar das bolinhas de cor: a seleção como ela fica no app
@@ -433,12 +482,15 @@ private fun ClubThemeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val borderColor by animateColorAsState(
+        if (isSelected) preset.brandFill else preset.borderColor, tween(150), label = "bordaDoTema"
+    )
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) preset.brandFill else preset.borderColor
+            color = borderColor
         ),
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -468,11 +520,16 @@ private fun ClubThemeCard(
                     .heightIn(min = 132.dp)
                     .padding(11.dp)
             ) {
-                if (isSelected) {
+                // Selo ATIVO entra com mola (0,85 -> 1 e opacidade) quando o tema é escolhido; sai em fade
+                AnimatedVisibility(
+                    visible = isSelected,
+                    enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 400f), initialScale = 0.85f) + fadeIn(tween(120)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
                     Surface(
                         shape = CircleShape,
-                        color = preset.brandFill,
-                        modifier = Modifier.align(Alignment.TopEnd)
+                        color = preset.brandFill
                     ) {
                         Text(
                             text = "ATIVO",
