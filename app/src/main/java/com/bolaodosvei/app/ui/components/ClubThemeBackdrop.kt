@@ -46,7 +46,6 @@ import kotlin.math.sqrt
 fun ClubThemeBackdrop(
     theme: AppThemePreset,
     modifier: Modifier = Modifier,
-    showLargeMascot: Boolean = true,
     showMascot: Boolean = true
 ) {
     Box(
@@ -253,68 +252,36 @@ fun ClubThemeBackdrop(
         // 2. Authentic Full-Color Club Mascot Illustration
         val mascotRes = theme.mascotType.drawableRes
         if (mascotRes != null && showMascot) {
-            if (showLargeMascot) {
+            // Highlighted authentic mascot art inside each Theme Card
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 4.dp, y = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                theme.accentColor.copy(alpha = if (theme.isLightTheme) 0.20f else 0.28f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
                 Image(
                     painter = painterResource(id = mascotRes),
                     contentDescription = theme.mascotName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(216.dp)
-                        .align(Alignment.BottomStart)
-                        .padding(start = 8.dp, bottom = 84.dp)
-                        .alpha(if (theme.isLightTheme) 0.19f else 0.22f)
-                )
-            } else {
-                // Highlighted authentic mascot art inside each Theme Card
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 4.dp, y = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    theme.accentColor.copy(alpha = if (theme.isLightTheme) 0.20f else 0.28f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                    }
-                    Image(
-                        painter = painterResource(id = mascotRes),
-                        contentDescription = theme.mascotName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .size(80.dp)
-                            .alpha(0.96f)
-                    )
-                }
-            }
-        }
-
-        // 3. Giant Subtle Club Crest Watermark on the opposite corner (full screen only)
-        if (theme.logoUrl.isNotBlank() && showLargeMascot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = 92.dp)
-                    .alpha(if (theme.isLightTheme) 0.10f else 0.08f)
-            ) {
-                TeamCrest(
-                    teamName = theme.name,
-                    shortName = theme.name.take(3),
-                    logoUrl = theme.logoUrl,
-                    colorHex = theme.accentHex,
-                    size = 180.dp
+                        .size(80.dp)
+                        .alpha(0.96f)
                 )
             }
         }
     }
 }
-
 
 /**
  * Faixa do clube no topo (o "cachecol"): degradê + padrão do clube só na área do cabeçalho, sumindo para baixo
@@ -344,7 +311,7 @@ fun ClubBand(theme: AppThemePreset, modifier: Modifier = Modifier, scrollPx: () 
                 )
             }
     ) {
-        ClubThemeBackdrop(theme = theme, showLargeMascot = false, showMascot = false)
+        ClubThemeBackdrop(theme = theme, showMascot = false)
     }
 }
 

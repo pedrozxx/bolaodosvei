@@ -285,7 +285,7 @@ private fun ThemesPickerSection(
                     ) {
                         // Altura mínima, não fixa: com a fonte grande do sistema o cartão cresce em vez de cortar o texto
                         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 114.dp)) {
-                            ClubThemeBackdrop(theme = activeTheme, modifier = Modifier.matchParentSize(), showLargeMascot = false)
+                            ClubThemeBackdrop(theme = activeTheme, modifier = Modifier.matchParentSize())
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
@@ -498,7 +498,7 @@ private fun ClubThemeCard(
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp)) {
-            ClubThemeBackdrop(theme = preset, modifier = Modifier.matchParentSize(), showLargeMascot = false)
+            ClubThemeBackdrop(theme = preset, modifier = Modifier.matchParentSize())
 
             Box(
                 modifier = Modifier

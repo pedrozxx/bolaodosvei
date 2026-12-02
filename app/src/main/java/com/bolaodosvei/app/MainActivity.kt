@@ -5,7 +5,6 @@ import com.bolaodosvei.app.ui.components.ClubBandScroll
 import com.bolaodosvei.app.ui.components.ThemeRevealHost
 import com.bolaodosvei.app.ui.components.TeamCrest
 import com.bolaodosvei.app.ui.components.ClubBand
-import com.bolaodosvei.app.ui.theme.contrastOnAccent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -123,7 +122,6 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         var showSettings by rememberSaveable { mutableStateOf(false) }
         var showSplashIntro by rememberSaveable { mutableStateOf(true) }
         var bolaoLeagueFilter by rememberSaveable { mutableStateOf<League?>(null) }
-        val onAccentForeground = activeTheme.accentColor.contrastOnAccent()
         val equippedFrameAccentHex = remember(state.shopState.equippedFrameId) {
             ShopCatalog.findById(state.shopState.equippedFrameId)?.accentHex
         }

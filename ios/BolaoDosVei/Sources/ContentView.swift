@@ -117,7 +117,6 @@ private enum ObsidianTheme {
     static var onAccent: Color { theme.isLightTheme ? .white : .black }
     static var isLight: Bool { theme.isLightTheme }
     /// Texto sobre a cor de destaque do clube (chips, selos): preto ou branco, o de maior contraste.
-    static var onClubAccent: Color { theme.onBrandFill }
     /// Papéis da cor do clube (o contrato de contraste vale nos 68 temas, como no Android).
     static var brandFill: Color { theme.brandFill }
     static var onBrandFill: Color { theme.onBrandFill }
@@ -553,7 +552,7 @@ private struct ThemeCard: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ClubThemeBackdrop(theme: theme, showLargeMascot: false)
+            ClubThemeBackdrop(theme: theme)
             // Faixa sob o texto, como o Android: o nome não briga com o padrão de fundo.
             LinearGradient(
                 colors: [.clear, Color(argbHex: theme.card).opacity(theme.isLightTheme ? 0.75 : 0.85)],
@@ -912,7 +911,7 @@ private struct BolaoMatchesView: View {
                     if pendingCount > 0 {
                         Text("Faltam \(pendingCount)")
                             .font(.caption2.weight(.bold).monospacedDigit())
-                            .foregroundColor(ObsidianTheme.onClubAccent)
+                            .foregroundColor(ObsidianTheme.onBrandFill)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(ObsidianTheme.gold, in: Capsule())

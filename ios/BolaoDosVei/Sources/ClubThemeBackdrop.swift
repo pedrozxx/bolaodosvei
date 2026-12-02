@@ -79,8 +79,6 @@ extension AppThemePreset {
 /// mascote e, na tela cheia, o escudo como marca d'água.
 struct ClubThemeBackdrop: View {
     let theme: AppThemePreset
-    /// true = tela cheia (mascote grande e escudo de marca d'água); false = card do seletor de temas.
-    var showLargeMascot: Bool = true
     /// false = sem mascote (a faixa do topo leva só degradê + padrão).
     var showMascot: Bool = true
 
@@ -97,48 +95,23 @@ struct ClubThemeBackdrop: View {
             }
 
             if showMascot, let asset = theme.mascotAsset, let image = UIImage(named: asset) {
-                if showLargeMascot {
-                    // No Android o padding fica dentro do size(216): a imagem ocupa 208 x 132.
+                ZStack {
+                    Circle().fill(
+                        RadialGradient(
+                            colors: [Color(argbHex: theme.accent).opacity(theme.isLightTheme ? 0.20 : 0.28), .clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 46
+                        )
+                    )
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 208, height: 132)
-                        .opacity(theme.isLightTheme ? 0.19 : 0.22)
-                        .padding(.leading, 8)
-                        .padding(.bottom, 84)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                } else {
-                    ZStack {
-                        Circle().fill(
-                            RadialGradient(
-                                colors: [Color(argbHex: theme.accent).opacity(theme.isLightTheme ? 0.20 : 0.28), .clear],
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: 46
-                            )
-                        )
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 80, height: 80)
-                            .opacity(0.96)
-                    }
-                    .frame(width: 92, height: 92)
-                    .offset(x: 4, y: 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .frame(width: 80, height: 80)
+                        .opacity(0.96)
                 }
-            }
-
-            if showLargeMascot, let url = URL(string: theme.logoUrl), !theme.logoUrl.isEmpty {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Color.clear
-                }
-                .frame(width: 180, height: 180)
-                .opacity(theme.isLightTheme ? 0.10 : 0.08)
-                .padding(.trailing, 10)
-                .padding(.bottom, 92)
+                .frame(width: 92, height: 92)
+                .offset(x: 4, y: 4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
@@ -154,9 +127,11 @@ struct ClubBand: View {
     /// Quanto a lista embaixo rolou (pt). O padrão sobe a 0,5x e some em 120 pt; com Reduzir Movimento só some.
     var scrolled: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0 no topo, 1 depois de 120 pt de rolagem.
+    private var fade: CGFloat { min(scrolled, 120) / 120 }
 
     var body: some View {
-        ClubThemeBackdrop(theme: theme, showLargeMascot: false, showMascot: false)
+        ClubThemeBackdrop(theme: theme, showMascot: false)
             .mask(
                 LinearGradient(
                     stops: [.init(color: .black, location: 0.4), .init(color: .clear, location: 0.85)],
@@ -164,8 +139,8 @@ struct ClubBand: View {
                     endPoint: .bottom
                 )
             )
-            .offset(y: reduceMotion ? 0 : -0.5 * min(scrolled, 120))
-            .opacity(1 - min(scrolled, 120) / 120)
+            .offset(y: reduceMotion ? 0 : -60 * fade)
+            .opacity(Double(1 - fade))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

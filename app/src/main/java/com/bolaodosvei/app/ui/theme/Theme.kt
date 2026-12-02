@@ -4,7 +4,6 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.SideEffect
 import android.app.Activity
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -137,7 +136,3 @@ fun premiumCardBrush(theme: AppThemePreset): Brush = Brush.verticalGradient(
         theme.surfaceColor.copy(alpha = if (theme.isLightTheme) 0.94f else 0.96f)
     )
 )
-
-/** Preto ou branco sobre esta cor, o de maior contraste (WCAG). O limiar antigo (luminância > 0,45) dava branco
- *  a 2,1:1 sobre o azul-céu e o dourado. */
-fun Color.contrastOnAccent(): Color = Color(readableOnHex(toArgb().toLong() and 0xFFFFFFFFL))
