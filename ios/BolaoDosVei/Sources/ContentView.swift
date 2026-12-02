@@ -1059,7 +1059,9 @@ private struct ChatRoomView: View {
                                 .padding(.top, 40)
                         } else {
                             ForEach(viewModel.chatMessages) { msg in
-                                ChatBubbleRow(message: msg)
+                                ChatBubbleRow(message: msg, failed: viewModel.chatFailedIds.contains(msg.id)) {
+                                    viewModel.retryChatMessage(id: msg.id)
+                                }
                                     .id(msg.id)
                             }
                         }
@@ -1121,6 +1123,9 @@ private struct ChatRoomView: View {
 
 private struct ChatBubbleRow: View {
     let message: ChatMessage
+    /// Não chegou à sala: aparece o aviso e o toque reenvia.
+    var failed = false
+    var onRetry: () -> Void = {}
 
     private var flairColor: Color {
         switch message.senderFlair {
@@ -1163,10 +1168,18 @@ private struct ChatBubbleRow: View {
                         RoundedRectangle(cornerRadius: 16)
                             .stroke(ObsidianTheme.border, lineWidth: isVipFlair ? 0 : 1)
                     )
+                if failed {
+                    Label("não enviada · toque para reenviar", systemImage: "exclamationmark.circle")
+                        .font(.caption2.bold())
+                        .foregroundColor(.red)
+                }
             }
 
             if !message.isCurrentUser { Spacer(minLength: 48) }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { if failed { onRetry() } }
+        .accessibilityAddTraits(failed ? .isButton : [])
     }
 }
 

@@ -569,6 +569,24 @@ struct DailyChallenge: Identifiable, Hashable {
 
 // MARK: - Chat
 
+extension Array where Element == ChatMessage {
+    /// Últimas 100 mensagens em ordem, sem id repetido (o ForEach do chat usa o id como identidade). Igual ao
+    /// recentUniqueChat do Android: descarta o id repetido ANTES de ordenar, e fica a primeira cópia na ordem
+    /// em que o servidor guardou, porque o horário vem do cliente e pode ser forjado para passar na frente.
+    func recentUniqueChat() -> [ChatMessage] {
+        var seen = Set<String>()
+        return Array(filter { seen.insert($0.id).inserted }.sorted { $0.timestampMillis < $1.timestampMillis }.suffix(100))
+    }
+}
+
+/// Conversa = lista do servidor + as minhas que ainda não apareceram nela (outbox); a cópia do servidor vence
+/// pelo id. `arrived` = ids do outbox que o servidor já mostra, os únicos que saem do outbox (o "ok" do POST
+/// pode chegar antes de uma busca velha, e um POST que estourou o tempo pode ter chegado). Igual ao Android.
+func mergeChatOutbox(_ remote: [ChatMessage], _ outbox: [ChatMessage]) -> (messages: [ChatMessage], arrived: Set<String>) {
+    let remoteIds = Set(remote.map { $0.id })
+    return ((remote + outbox).recentUniqueChat(), Set(outbox.map { $0.id }.filter { remoteIds.contains($0) }))
+}
+
 struct ChatMessage: Identifiable, Codable, Hashable {
     let id: String
     let senderId: String
