@@ -55,7 +55,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 tira código e recursos que o app não usa (o material-icons-extended sozinho tem milhares de ícones).
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
