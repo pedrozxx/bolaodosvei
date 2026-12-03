@@ -426,7 +426,9 @@ private fun MatchPredictionCard(
     val isLive = match.status == MatchStatus.LIVE || match.status == MatchStatus.HALFTIME
     val isLocked = isPredictionLocked(match)
     val isJoker = savedPrediction?.isJoker == true
-    val earnedPoints = calculatePredictionPoints(match, savedPrediction)
+    val basePoints = calculatePredictionPoints(match, savedPrediction)
+    // O Jogo de Ouro vale +5 quando o palpite pontua, como no crédito da loja (creditMatchPoints) e no card do iOS.
+    val earnedPoints = if (isGoldenMatch && basePoints > 0) basePoints + 5 else basePoints
     val friendsWithPrediction = otherFriends.filter { it.predictions.containsKey(match.id) }
     val isAlreadySavedExact = savedPrediction != null &&
         draftHome == savedPrediction.homeScore &&
@@ -775,7 +777,7 @@ private fun MatchPredictionCard(
                         statusColor = if (isJoker) GoldAccent else EmeraldAccent
                         statusBg = (if (isJoker) GoldAccent else EmeraldAccent).copy(alpha = 0.14f)
                     }
-                    earnedPoints >= 10 && (earnedPoints == 10 || earnedPoints == 20) -> {
+                    basePoints == 10 || basePoints == 20 -> {
                         statusText = "+$earnedPoints exato" + if (isJoker) " ★" else ""
                         statusColor = EmeraldAccent
                         statusBg = EmeraldAccent.copy(alpha = 0.16f)

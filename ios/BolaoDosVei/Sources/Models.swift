@@ -789,13 +789,14 @@ func updateStreakOnPrediction(
     return next
 }
 
+/// Mesma regra do Android (selectGoldenMatchId em Models.kt), para os dois apps darem o mesmo Jogo de Ouro:
+/// jogos de hoje ou ao vivo, ordenados por id, e o String.hashCode do Java (Int32, estourando) da data.
+/// Sem jogo hoje, não há Jogo de Ouro. Os casos ficam em testdata/jogo-de-ouro.tsv.
 func selectGoldenMatchId(matches: [Match], todayKey: String) -> String? {
-    let todayCandidates = matches.filter { $0.dayOffset == 0 || $0.isLiveNow }
-    let pool = todayCandidates.isEmpty ? matches : todayCandidates
-    guard !pool.isEmpty else { return nil }
-    let sorted = pool.sorted { $0.id < $1.id }
-    let hash = abs(todayKey.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) })
-    return sorted[hash % sorted.count].id
+    let candidates = matches.filter { $0.dayOffset == 0 || $0.isLiveNow }.sorted { $0.id < $1.id }
+    guard !candidates.isEmpty else { return nil }
+    let hash = todayKey.utf16.reduce(Int32(0)) { $0 &* 31 &+ Int32($1) }
+    return candidates[abs(Int(hash)) % candidates.count].id
 }
 
 func computeLiveGoalThermometer(match: Match, prediction: Prediction?) -> String? {
