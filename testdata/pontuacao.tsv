@@ -1,0 +1,23 @@
+# Casos de pontuação que o Android (PontuacaoCompartilhadaTest.kt) e o iOS (ios/Tests/PontuacaoCheck.swift) rodam.
+# Regra: 10 placar exato; 7 resultado + saldo de gols; 5 só o resultado; 0 erro; Coringa dobra.
+# Jogo agendado (ou adiado) não pontua; ao vivo pontua na tela, mas só vira crédito na loja depois de encerrado.
+# Colunas separadas por TAB: caso, status, placar real, palpite (- = sem palpite), coringa (sim/nao), pontos, creditáveis.
+# Mudou a regra? Mude aqui, e os testes dos dois apps cobram as duas implementações.
+sem palpite	FINISHED	2x1	-	nao	0	0
+agendado não pontua	SCHEDULED	0x0	0x0	nao	0	0
+agendado com coringa não pontua	SCHEDULED	0x0	0x0	sim	0	0
+placar exato	FINISHED	2x1	2x1	nao	10	10
+placar exato com coringa	FINISHED	2x1	2x1	sim	20	20
+vitória do mandante com o mesmo saldo	FINISHED	3x1	2x0	nao	7	7
+mesmo saldo com coringa	FINISHED	3x1	4x2	sim	14	14
+vitória do mandante, saldo diferente	FINISHED	2x1	3x0	nao	5	5
+vitória do visitante, saldo diferente	FINISHED	0x2	0x1	nao	5	5
+vitória do visitante com o mesmo saldo	FINISHED	0x2	1x3	nao	7	7
+empate com outro placar vale o saldo (0)	FINISHED	1x1	0x0	nao	7	7
+empate com outro placar e coringa	FINISHED	1x1	2x2	sim	14	14
+errou o resultado	FINISHED	2x1	1x2	nao	0	0
+apostou empate e teve vencedor	FINISHED	1x0	1x1	nao	0	0
+apostou vencedor e deu empate	FINISHED	1x1	1x0	nao	0	0
+errou com coringa continua zero	FINISHED	2x0	0x1	sim	0	0
+ao vivo pontua mas não credita	LIVE	1x0	1x0	nao	10	0
+intervalo pontua mas não credita	HALFTIME	0x0	1x1	sim	14	0

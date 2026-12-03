@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "ios/**"
+      - "testdata/**"
       - ".github/workflows/build-ios-ipa.yml"
   pull_request:
     paths:
       - "ios/**"
+      - "testdata/**"
       - ".github/workflows/build-ios-ipa.yml"
   workflow_dispatch:
 
@@ -28,6 +30,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # Mesma tabela que o teste do Android roda: as duas pontuações não podem divergir. Sem simulador, segundos.
+      - name: Pontuação igual à do Android (testdata/pontuacao.tsv)
+        run: |
+          xcrun swiftc -parse-as-library -o "$RUNNER_TEMP/pontuacao" ios/BolaoDosVei/Sources/Models.swift ios/Tests/PontuacaoCheck.swift
+          "$RUNNER_TEMP/pontuacao" testdata/pontuacao.tsv
 
       - name: Install XcodeGen
         run: brew install xcodegen
