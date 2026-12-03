@@ -97,3 +97,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     testImplementation("junit:junit:4.13.2")
 }
+
+// O PontuacaoCompartilhadaTest lê a tabela que o iOS também roda; sem declarar a entrada, o Gradle
+// não roda o teste de novo quando só a tabela muda.
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("testdata/pontuacao.tsv"))
+}
