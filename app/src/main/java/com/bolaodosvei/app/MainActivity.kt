@@ -64,6 +64,7 @@ import com.bolaodosvei.app.ui.components.BolaoLogoBadge
 import com.bolaodosvei.app.ui.components.ClubThemeBackdrop
 import com.bolaodosvei.app.ui.components.GoalAnimationOverlay
 import com.bolaodosvei.app.ui.components.LiveTickerBar
+import com.bolaodosvei.app.ui.components.RoundVaultRevealDialog
 import com.bolaodosvei.app.ui.components.SplashIntroOverlay
 import com.bolaodosvei.app.ui.components.UpdateAvailableDialog
 import com.bolaodosvei.app.ui.screens.*
@@ -344,7 +345,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             standings = state.standings.filterKeys { it in state.liveStandingLeagues && it.isRoundRobin },
                             pastMatches = state.pastMatches,
                             isLoadingPastMatches = state.isLoadingPastMatches,
-                            onShowPast = { viewModel.loadPastMatches(fromUser = true) }
+                            onShowPast = { viewModel.loadPastMatches(fromUser = true) },
+                            pendingVaultResults = state.pendingVaultResults,
+                            onOpenVault = { viewModel.openRoundVault() }
                         )
                         MainTab.TABELAS -> StandingsScreen(
                             selectedLeague = state.selectedLeague,
@@ -562,6 +565,16 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     errorMessage = state.updateError,
                     onConfirmUpdate = { viewModel.startDownloadAndInstallUpdate() },
                     onDismiss = { viewModel.dismissUpdateDialog() }
+                )
+            }
+
+            if (state.isVaultOpen && state.pendingVaultResults.isNotEmpty()) {
+                RoundVaultRevealDialog(
+                    items = state.pendingVaultResults,
+                    shopBalance = state.shopState.availablePoints,
+                    currentRank = state.currentUserRank,
+                    onConfirmClaim = { viewModel.closeRoundVault(claim = true) },
+                    onDismiss = { viewModel.closeRoundVault(claim = false) }
                 )
             }
 

@@ -68,9 +68,11 @@ final class BolaoViewModel: ObservableObject {
     /// Quando a lista de jogos veio da ESPN: o dayOffset é calculado na busca e envelhece à meia-noite.
     private var matchesFetchedAt: Date?
 
-    // Feedback Banner & Auto-Update
+    // Feedback Banner, Cofre da Rodada & Auto-Update
     @Published var bannerMessage: String?
     @Published var availableUpdate: AppUpdateInfo?
+    @Published var pendingVaultResults: [VaultMatchResult] = []
+    @Published var isVaultOpen: Bool = false
     private var bannerDismissTask: Task<Void, Never>?
 
     /// Tema de clube escolhido em Configurações (vale para o aparelho, como no Android).
@@ -170,6 +172,50 @@ final class BolaoViewModel: ObservableObject {
 
     func dismissUpdateDialog() {
         availableUpdate = nil
+    }
+
+    var currentUserRank: Int {
+        let sorted = friends.sorted { lhs, rhs in
+            let lPts = lhs.weeklyPoints > 0 ? lhs.weeklyPoints : matches.reduce(0) { $0 + calculatePredictionPoints(match: $1, prediction: lhs.predictions[$1.id]) }
+            let rPts = rhs.weeklyPoints > 0 ? rhs.weeklyPoints : matches.reduce(0) { $0 + calculatePredictionPoints(match: $1, prediction: rhs.predictions[$1.id]) }
+            return lPts > rPts
+        }
+        if let idx = sorted.firstIndex(where: { $0.isCurrentUser }) {
+            return idx + 1
+        }
+        return 1
+    }
+
+    func refreshPendingVault() {
+        guard let user = currentUser else {
+            pendingVaultResults = []
+            isVaultOpen = false
+            return
+        }
+        let claimed = repository.loadVaultClaimed(userId: user.id)
+        pendingVaultResults = buildPendingVaultResults(
+            matches: matches + (pastMatches ?? []),
+            predictions: predictions,
+            alreadyClaimed: claimed
+        )
+    }
+
+    func openRoundVault() {
+        if !pendingVaultResults.isEmpty {
+            isVaultOpen = true
+        }
+    }
+
+    func closeRoundVault(claim: Bool) {
+        if claim, let user = currentUser, !pendingVaultResults.isEmpty {
+            let total = pendingVaultResults.reduce(0) { $0 + $1.points }
+            repository.markVaultClaimed(userId: user.id, items: pendingVaultResults)
+            pendingVaultResults = []
+            isVaultOpen = false
+            showBanner("🏆 +\(total) pts resgatados no Cofre da Rodada!")
+        } else {
+            isVaultOpen = false
+        }
     }
 
     // MARK: - Banner Helper
@@ -306,6 +352,8 @@ final class BolaoViewModel: ObservableObject {
         friends = []
         weeklyPoints = 0
         authError = nil
+        pendingVaultResults = []
+        isVaultOpen = false
     }
 
     /// Salva o perfil; devolve se deu certo (a tela de Configurações só fecha nesse caso).
@@ -383,6 +431,7 @@ final class BolaoViewModel: ObservableObject {
                 if let user = currentUser {
                     shopState = repository.creditMatchPoints(userId: user.id, matches: past.matches, predictions: predictions)
                 }
+                refreshPendingVault()
             } else if fromUser {
                 showBanner("Sem conexão com a ESPN: não deu para carregar os jogos anteriores")
             }
@@ -414,6 +463,7 @@ final class BolaoViewModel: ObservableObject {
         if let user = currentUser {
             shopState = repository.creditMatchPoints(userId: user.id, matches: upcomingMatches, predictions: predictions)
         }
+        refreshPendingVault()
         rebuildFriendsAndStats()
         schedulePreMatchNotifications()
         isRefreshingMatches = false

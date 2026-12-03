@@ -598,6 +598,46 @@ fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
 fun creditablePredictionPoints(match: Match, prediction: Prediction?): Int =
     if (match.status == MatchStatus.FINISHED) calculatePredictionPoints(match, prediction) else 0
 
+data class VaultMatchResult(
+    val matchId: String,
+    val homeShort: String,
+    val awayShort: String,
+    val homeScore: Int,
+    val awayScore: Int,
+    val predictedHome: Int,
+    val predictedAway: Int,
+    val isJoker: Boolean,
+    val points: Int
+)
+
+fun buildPendingVaultResults(
+    matches: List<Match>,
+    predictions: Map<String, Prediction>,
+    alreadyClaimed: Map<String, Int>
+): List<VaultMatchResult> {
+    val pending = matches
+        .distinctBy { it.id }
+        .mapNotNull { match ->
+            if (match.status != MatchStatus.FINISHED) return@mapNotNull null
+            val pred = predictions[match.id] ?: return@mapNotNull null
+            val pts = creditablePredictionPoints(match, pred)
+            val prev = alreadyClaimed[match.id]
+            if (prev != null && pts <= prev) return@mapNotNull null
+            VaultMatchResult(
+                matchId = match.id,
+                homeShort = match.homeTeam.shortName,
+                awayShort = match.awayTeam.shortName,
+                homeScore = match.homeScore,
+                awayScore = match.awayScore,
+                predictedHome = pred.homeScore,
+                predictedAway = pred.awayScore,
+                isJoker = pred.isJoker,
+                points = pts
+            )
+        }
+    return if (pending.sumOf { it.points } > 0) pending else emptyList()
+}
+
 private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$")
 
 private val BOGUS_EMAIL_DOMAINS = setOf(

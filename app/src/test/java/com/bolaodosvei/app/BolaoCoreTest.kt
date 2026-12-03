@@ -8,6 +8,7 @@ import com.bolaodosvei.app.model.Prediction
 import com.bolaodosvei.app.model.ROOM_OWNER_INACTIVITY_LIMIT_MS
 import com.bolaodosvei.app.model.StandingRow
 import com.bolaodosvei.app.model.TeamInfo
+import com.bolaodosvei.app.model.buildPendingVaultResults
 import com.bolaodosvei.app.model.calculatePredictionPoints
 import com.bolaodosvei.app.model.computeMatchOracle
 import com.bolaodosvei.app.model.isNewerVersion
@@ -158,5 +159,25 @@ class BolaoCoreTest {
             third.copy(lastActiveAt = now - ROOM_OWNER_INACTIVITY_LIMIT_MS - 2000L)
         )
         assertEquals("u1", resolveRoomOwnerId(allInactive, now))
+    }
+
+    @Test
+    fun buildPendingVaultResults_returnsUnclaimedFinishedMatchesWithPositiveSum() {
+        val m1 = sampleMatch(homeScore = 2, awayScore = 1, status = MatchStatus.FINISHED).copy(id = "m1")
+        val m2 = sampleMatch(homeScore = 1, awayScore = 0, status = MatchStatus.FINISHED).copy(id = "m2")
+        val m3 = sampleMatch(homeScore = 0, awayScore = 0, status = MatchStatus.SCHEDULED).copy(id = "m3")
+        val preds = mapOf(
+            "m1" to Prediction("m1", 2, 1, isJoker = true), // 20 pts
+            "m2" to Prediction("m2", 0, 2),                 // 0 pts
+            "m3" to Prediction("m3", 1, 1)                  // scheduled -> ignored
+        )
+
+        val pending = buildPendingVaultResults(listOf(m1, m2, m3), preds, emptyMap())
+        assertEquals(2, pending.size)
+        assertEquals(20, pending.sumOf { it.points })
+
+        // Once m1 is claimed, remaining m2 has 0 pts total -> vault stays hidden
+        val afterClaim = buildPendingVaultResults(listOf(m1, m2, m3), preds, mapOf("m1" to 20))
+        assertTrue(afterClaim.isEmpty())
     }
 }

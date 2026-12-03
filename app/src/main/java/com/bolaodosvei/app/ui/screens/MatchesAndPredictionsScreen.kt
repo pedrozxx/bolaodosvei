@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bolaodosvei.app.model.*
+import com.bolaodosvei.app.ui.components.RoundVaultTriggerCard
 import com.bolaodosvei.app.ui.components.TeamCrest
 import com.bolaodosvei.app.ui.components.UserAvatarBadge
 import com.bolaodosvei.app.ui.theme.*
@@ -68,7 +69,9 @@ fun MatchesAndPredictionsScreen(
     standings: Map<League, List<StandingRow>> = emptyMap(),
     pastMatches: List<Match>? = null,
     isLoadingPastMatches: Boolean = false,
-    onShowPast: () -> Unit = {}
+    onShowPast: () -> Unit = {},
+    pendingVaultResults: List<VaultMatchResult> = emptyList(),
+    onOpenVault: () -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = activeTheme.brandFill
@@ -110,6 +113,15 @@ fun MatchesAndPredictionsScreen(
             contentPadding = PaddingValues(top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (pendingVaultResults.isNotEmpty()) {
+                item(key = "round_vault", contentType = "round_vault") {
+                    RoundVaultTriggerCard(
+                        pendingResults = pendingVaultResults,
+                        onOpenVault = onOpenVault
+                    )
+                }
+            }
+
             // Day Filter Segmented Row + Missing Predictions Badge
             item(key = "day_filter", contentType = "day_filter") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

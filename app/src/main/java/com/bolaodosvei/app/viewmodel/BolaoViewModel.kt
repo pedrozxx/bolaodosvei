@@ -64,10 +64,23 @@ data class BolaoUiState(
     val updateDownloadProgress: Float = 0f,
     val updateError: String? = null,
     val roomPin: String = "",
-    val savedAccounts: List<SavedAccountSummary> = emptyList()
+    val savedAccounts: List<SavedAccountSummary> = emptyList(),
+    val pendingVaultResults: List<VaultMatchResult> = emptyList(),
+    val isVaultOpen: Boolean = false
 ) {
     val userTotalPoints: Int
         get() = userWeeklyPoints
+
+    val currentUserRank: Int
+        get() {
+            if (participants.isEmpty()) return 1
+            val sorted = participants.sortedByDescending { person ->
+                if (person.weeklyPoints > 0) person.weeklyPoints
+                else matches.sumOf { m -> calculatePredictionPoints(m, person.predictions[m.id]) }
+            }
+            val idx = sorted.indexOfFirst { it.isCurrentUser }
+            return if (idx >= 0) idx + 1 else 1
+        }
 }
 
 class BolaoViewModel(application: Application) : AndroidViewModel(application) {
@@ -205,7 +218,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 // da primeira carga ainda recebe os pontos hoje.
                 if (past.complete && user != null) pastMatchesDay = day
                 val shop = user?.let { repository.creditMatchPoints(it.id, past.matches, _uiState.value.userPredictions) }
-                _uiState.update { it.copy(pastMatches = past.matches, shopState = shop ?: it.shopState) }
+                _uiState.update { state ->
+                    state.copy(
+                        pastMatches = past.matches,
+                        shopState = shop ?: state.shopState,
+                        pendingVaultResults = computePendingVault(user, state.matches, past.matches, state.userPredictions)
+                    )
+                }
             } finally {
                 _uiState.update { it.copy(isLoadingPastMatches = false) }
             }
@@ -294,7 +313,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         userStats = computeUserStats(allSchedule, state.userPredictions),
                         currentWeekLabel = repository.currentWeekLabel(),
                         userWeeklyPoints = weeklyPair.first,
-                        lastWeekResult = weeklyPair.second
+                        lastWeekResult = weeklyPair.second,
+                        pendingVaultResults = computePendingVault(
+                            state.currentUser,
+                            fetchedMatches,
+                            state.pastMatches,
+                            state.userPredictions
+                        )
                     )
                 }
                 val afterRefresh = _uiState.value
@@ -567,6 +592,42 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun computePendingVault(
+        user: UserAccount?,
+        matches: List<Match>,
+        pastMatches: List<Match>?,
+        predictions: Map<String, Prediction>
+    ): List<VaultMatchResult> {
+        if (user == null) return emptyList()
+        val claimed = repository.loadVaultClaimed(user.id)
+        return buildPendingVaultResults(matches + pastMatches.orEmpty(), predictions, claimed)
+    }
+
+    fun openRoundVault() {
+        if (_uiState.value.pendingVaultResults.isNotEmpty()) {
+            _uiState.update { it.copy(isVaultOpen = true) }
+        }
+    }
+
+    fun closeRoundVault(claim: Boolean) {
+        val state = _uiState.value
+        val user = state.currentUser
+        val items = state.pendingVaultResults
+        if (claim && user != null && items.isNotEmpty()) {
+            repository.markVaultClaimed(user.id, items)
+            val total = items.sumOf { it.points }
+            _uiState.update {
+                it.copy(
+                    isVaultOpen = false,
+                    pendingVaultResults = emptyList()
+                )
+            }
+            showBanner("🏆 +$total pts resgatados no Cofre da Rodada!")
+        } else {
+            _uiState.update { it.copy(isVaultOpen = false) }
+        }
+    }
+
     // --- Authentication ---
 
     suspend fun login(email: String, password: String): Result<UserAccount> {
@@ -616,7 +677,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 currentWeekLabel = repository.currentWeekLabel(),
                 userWeeklyPoints = weeklyPair.first,
                 lastWeekResult = weeklyPair.second,
-                savedAccounts = repository.getSavedAccountSummaries()
+                savedAccounts = repository.getSavedAccountSummaries(),
+                pendingVaultResults = computePendingVault(user, state.matches, state.pastMatches, preds),
+                isVaultOpen = false
             )
         }
         viewModelScope.launch {
@@ -645,7 +708,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 dailyChallenges = computeDailyChallenges(null, state.matches, emptyMap()),
                 userStats = UserStats(),
                 userWeeklyPoints = 0,
-                savedAccounts = repository.getSavedAccountSummaries()
+                savedAccounts = repository.getSavedAccountSummaries(),
+                pendingVaultResults = emptyList(),
+                isVaultOpen = false
             )
         }
     }

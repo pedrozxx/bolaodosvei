@@ -258,6 +258,17 @@ struct ContentView: View {
                 }
                 .zIndex(50)
             }
+
+            if viewModel.isVaultOpen && !viewModel.pendingVaultResults.isEmpty {
+                RoundVaultRevealModal(
+                    items: viewModel.pendingVaultResults,
+                    shopBalance: viewModel.shopState.availablePoints,
+                    currentRank: viewModel.currentUserRank,
+                    onConfirmClaim: { viewModel.closeRoundVault(claim: true) },
+                    onDismiss: { viewModel.closeRoundVault(claim: false) }
+                )
+                .zIndex(60)
+            }
         }
         // Trocar o tema recria as telas, que releem as cores do ObsidianTheme.
         .id(viewModel.selectedThemeId)
@@ -924,6 +935,12 @@ private struct BolaoMatchesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
+                if !viewModel.pendingVaultResults.isEmpty {
+                    RoundVaultTriggerCard(pendingResults: viewModel.pendingVaultResults) {
+                        viewModel.openRoundVault()
+                    }
+                }
+
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Palpites • \(viewModel.currentWeekLabel)")
@@ -2494,6 +2511,202 @@ private struct UpdateAvailableModal: View {
             .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.10), lineWidth: 1))
             .shadow(color: .black.opacity(0.65), radius: 24, y: 12)
             .padding(.horizontal, 24)
+        }
+    }
+}
+
+// MARK: - Cofre da Rodada ("Resgatar Pontos") (iOS)
+
+private struct RoundVaultTriggerCard: View {
+    let pendingResults: [VaultMatchResult]
+    let onOpenVault: () -> Void
+
+    private var totalPoints: Int {
+        pendingResults.reduce(0) { $0 + $1.points }
+    }
+
+    var body: some View {
+        Button(action: onOpenVault) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(Color(rgbHex: 0xF59E0B).opacity(0.22))
+                        .frame(width: 38, height: 38)
+                        .overlay(
+                            Image(systemName: "gift.fill")
+                                .foregroundColor(ObsidianTheme.gold)
+                                .font(.system(size: 17, weight: .bold))
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("COFRE DA RODADA PRONTO")
+                            .font(.caption2.weight(.heavy))
+                            .foregroundColor(ObsidianTheme.gold)
+                        Text("\(pendingResults.count) jogo(s) encerrado(s) • +\(totalPoints) pts esperando")
+                            .font(.footnote.bold())
+                            .foregroundColor(ObsidianTheme.textPrimary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                    Text("Tocar para Resgatar Pontos")
+                        .fontWeight(.heavy)
+                }
+                .font(.caption)
+                .foregroundColor(ObsidianTheme.onBrandFill)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(ObsidianTheme.brandFill, in: Capsule())
+            }
+            .padding(16)
+            .background(
+                LinearGradient(
+                    colors: [Color(rgbHex: 0xF59E0B).opacity(0.14), ObsidianTheme.card],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 22)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22)
+                    .stroke(Color(rgbHex: 0xF59E0B).opacity(0.55), lineWidth: 1.5)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct RoundVaultRevealModal: View {
+    let items: [VaultMatchResult]
+    let shopBalance: Int
+    let currentRank: Int
+    let onConfirmClaim: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var revealedCount: Int = 0
+
+    private var allRevealed: Bool { revealedCount >= items.count }
+    private var revealedPoints: Int {
+        items.prefix(revealedCount).reduce(0) { $0 + $1.points }
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.76)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "trophy.fill")
+                            .foregroundColor(ObsidianTheme.gold)
+                        Text("Cofre da Rodada")
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+                    }
+                    Spacer()
+                    Text("+\(revealedPoints) PTS")
+                        .font(.caption.monospaced().weight(.black))
+                        .foregroundColor(Color(rgbHex: 0x22C55E))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color(rgbHex: 0x22C55E).opacity(0.16), in: Capsule())
+                        .overlay(Capsule().stroke(Color(rgbHex: 0x22C55E).opacity(0.45), lineWidth: 1))
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.25), value: revealedPoints)
+                }
+
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            if index < revealedCount {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(item.homeShort) \(item.homeScore) × \(item.awayScore) \(item.awayShort)")
+                                            .font(.subheadline.bold())
+                                            .foregroundColor(.white)
+                                        Text("Seu palpite: \(item.predictedHome) × \(item.predictedAway)\(item.isJoker ? " • ★ Coringa 2x" : "")")
+                                            .font(.caption2)
+                                            .foregroundColor(ObsidianTheme.textSecondary)
+                                    }
+                                    Spacer()
+                                    Text(item.points >= 10 ? "🎯 CRAVOU! +\(item.points)" : (item.points >= 7 ? "⚡ SALDO! +\(item.points)" : (item.points > 0 ? "✅ +\(item.points)" : "0 pts")))
+                                        .font(.caption2.weight(.heavy))
+                                        .foregroundColor(item.points >= 10 ? ObsidianTheme.gold : (item.points > 0 ? Color(rgbHex: 0x22C55E) : ObsidianTheme.textSecondary))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background((item.points >= 10 ? Color(rgbHex: 0xF59E0B) : Color(rgbHex: 0x22C55E)).opacity(item.points > 0 ? 0.16 : 0.06), in: Capsule())
+                                }
+                                .padding(12)
+                                .background(Color(rgbHex: 0x09090B), in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .stroke(item.points >= 10 ? Color(rgbHex: 0xF59E0B).opacity(0.45) : ObsidianTheme.border, lineWidth: 1)
+                                )
+                                .transition(.scale(scale: 0.92).combined(with: .opacity))
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 260)
+
+                if allRevealed {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Saldo na Loja")
+                                .font(.caption2)
+                                .foregroundColor(ObsidianTheme.textSecondary)
+                            Text("\(shopBalance) pts")
+                                .font(.subheadline.monospaced().bold())
+                                .foregroundColor(.white)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Ranking na Sala")
+                                .font(.caption2)
+                                .foregroundColor(ObsidianTheme.textSecondary)
+                            Text("#\(currentRank)")
+                                .font(.subheadline.monospaced().weight(.black))
+                                .foregroundColor(ObsidianTheme.gold)
+                        }
+                    }
+                    .padding(12)
+                    .background(Color(rgbHex: 0x0E1117), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(ObsidianTheme.border, lineWidth: 1))
+                }
+
+                Button(action: onConfirmClaim) {
+                    Text(allRevealed ? "Confirmar Resgate (+\(revealedPoints) pts)" : "Revelando resultados...")
+                        .font(.subheadline.weight(.heavy))
+                        .foregroundColor(Color(rgbHex: 0x09090B))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.white, in: Capsule())
+                }
+                .disabled(!allRevealed)
+            }
+            .padding(20)
+            .background(Color(rgbHex: 0x14151A), in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color(rgbHex: 0xF59E0B).opacity(0.45), lineWidth: 1))
+            .shadow(color: .black.opacity(0.65), radius: 24, y: 12)
+            .padding(.horizontal, 20)
+        }
+        .task(id: items) {
+            revealedCount = 0
+            for (idx, item) in items.enumerated() {
+                try? await Task.sleep(nanoseconds: 420_000_000)
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    revealedCount = idx + 1
+                }
+                if item.points >= 10 {
+                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                } else if item.points > 0 {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+            }
         }
     }
 }

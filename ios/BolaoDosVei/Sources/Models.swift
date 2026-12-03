@@ -740,3 +740,47 @@ func isNewerVersion(_ latest: String, than current: String) -> Bool {
     }
     return false
 }
+
+// MARK: - Cofre da Rodada (Vault Reveal)
+
+struct VaultMatchResult: Identifiable, Equatable {
+    var id: String { matchId }
+    let matchId: String
+    let homeShort: String
+    let awayShort: String
+    let homeScore: Int
+    let awayScore: Int
+    let predictedHome: Int
+    let predictedAway: Int
+    let isJoker: Bool
+    let points: Int
+}
+
+func buildPendingVaultResults(
+    matches: [Match],
+    predictions: [String: Prediction],
+    alreadyClaimed: [String: Int]
+) -> [VaultMatchResult] {
+    var seen = Set<String>()
+    var pending: [VaultMatchResult] = []
+    for match in matches {
+        guard seen.insert(match.id).inserted else { continue }
+        guard match.status == .finished, let pred = predictions[match.id] else { continue }
+        let pts = creditablePredictionPoints(match: match, prediction: pred)
+        if let prev = alreadyClaimed[match.id], pts <= prev { continue }
+        pending.append(
+            VaultMatchResult(
+                matchId: match.id,
+                homeShort: match.homeTeam.shortName,
+                awayShort: match.awayTeam.shortName,
+                homeScore: match.homeScore,
+                awayScore: match.awayScore,
+                predictedHome: pred.homeScore,
+                predictedAway: pred.awayScore,
+                isJoker: pred.isJoker,
+                points: pts
+            )
+        )
+    }
+    return pending.reduce(0) { $0 + $1.points } > 0 ? pending : []
+}

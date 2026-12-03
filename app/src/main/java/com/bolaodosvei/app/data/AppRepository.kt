@@ -1070,6 +1070,34 @@ class AppRepository(context: Context) {
         }
     }
 
+    fun loadVaultClaimed(userId: String): Map<String, Int> {
+        val raw = prefs.getString("vault_claimed_$userId", null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, obj.optInt(k, 0))
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun markVaultClaimed(userId: String, items: List<VaultMatchResult>) {
+        if (items.isEmpty()) return
+        val merged = loadVaultClaimed(userId).toMutableMap()
+        items.forEach { item ->
+            val prev = merged[item.matchId] ?: -1
+            if (item.points > prev) merged[item.matchId] = item.points
+        }
+        val obj = JSONObject()
+        merged.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString("vault_claimed_$userId", obj.toString()).apply()
+    }
+
     fun purchaseShopItem(userId: String, item: ShopItem): Result<UserShopState> {
         val current = readStoredShopData(userId)
         if (current.ownedItemIds.contains(item.id)) {

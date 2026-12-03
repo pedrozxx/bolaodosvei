@@ -675,6 +675,28 @@ final class AppRepository {
         return changed ? writeStoredShopData(userId: userId, data: current) : loadShopState(userId: userId)
     }
 
+    func loadVaultClaimed(userId: String) -> [String: Int] {
+        guard let data = defaults.data(forKey: "vault_claimed_\(userId)"),
+              let map = try? JSONDecoder().decode([String: Int].self, from: data) else {
+            return [:]
+        }
+        return map
+    }
+
+    func markVaultClaimed(userId: String, items: [VaultMatchResult]) {
+        guard !items.isEmpty else { return }
+        var merged = loadVaultClaimed(userId: userId)
+        for item in items {
+            let prev = merged[item.matchId] ?? -1
+            if item.points > prev {
+                merged[item.matchId] = item.points
+            }
+        }
+        if let data = try? JSONEncoder().encode(merged) {
+            defaults.set(data, forKey: "vault_claimed_\(userId)")
+        }
+    }
+
     func purchaseShopItem(userId: String, item: ShopItem) -> Result<UserShopState, Error> {
         var current = readStoredShopData(userId: userId)
         if current.ownedItemIds.contains(item.id) {
