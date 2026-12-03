@@ -229,6 +229,18 @@ data class FriendBolao(
 const val ROOM_OWNER_INACTIVITY_LIMIT_MS: Long = 3L * 24 * 60 * 60 * 1000L
 
 /**
+ * Setas do ranking (▲+N / ▼N), de id para quantas posições subiu. [previous] e [current] são id → posição;
+ * [shown] são as setas que já estão na tela. As setas só mudam quando as posições mudam, e somem quando
+ * entra ou sai alguém (ou a sala muda), porque aí a comparação com o ranking anterior não quer dizer nada.
+ */
+fun rankDeltas(previous: Map<String, Int>, current: Map<String, Int>, shown: Map<String, Int>): Map<String, Int> =
+    when {
+        current == previous -> shown
+        current.keys != previous.keys -> emptyMap()
+        else -> current.mapValues { (id, rank) -> previous.getValue(id) - rank }
+    }
+
+/**
  * Resolves the active owner of a room: the oldest member (by joinedAt) who has been active
  * within [inactivityLimitMs] (default 3 days), falling back to the oldest member if all are inactive.
  */

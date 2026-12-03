@@ -326,7 +326,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     val pendingBoxes = state.currentUser?.let { user ->
                         repository.syncLootMilestones(user.id, stats.exactHits, state.streakState.currentStreak)
                     } ?: 0
-                    val deltas = updateRanksAndNotify(state.participants, fetchedMatches)
+                    val deltas = rankDeltasFor(state.participants, fetchedMatches, state.rankDeltas)
                     val lastWeek = weeklyPair.second
                     val showCeremony = state.showWeeklyCeremony ||
                         (lastWeek != null && !repository.hasSeenWeeklyCeremony(lastWeek.weekLabel))
@@ -356,6 +356,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 }
+                commitRanks()
                 val afterRefresh = _uiState.value
                 val meUser = afterRefresh.currentUser
                 val room = afterRefresh.roomState.roomCode
@@ -588,7 +589,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val ownerId = resolveRoomOwnerId(merged)
                     val withOwner = merged.map { it.copy(isRoomOwner = it.id == ownerId) }
-                    val deltas = updateRanksAndNotify(withOwner, cur.matches)
+                    val deltas = rankDeltasFor(withOwner, cur.matches, cur.rankDeltas)
                     cur.copy(
                         participants = withOwner,
                         roomSyncStatus = buildRoomStatusText(room, true, withOwner.size),
@@ -598,6 +599,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     cur.copy(roomSyncStatus = "Sem conexão com o servidor da sala $room. Tente novamente.")
                 }
             }
+            commitRanks()
         }
     }
 
@@ -936,26 +938,20 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         return sorted.mapIndexed { idx, p -> p.id to (idx + 1) }.toMap()
     }
 
-    private fun updateRanksAndNotify(participants: List<FriendBolao>, matches: List<Match>): Map<String, Int> {
-        val newRanks = computeRanksMap(participants, matches)
-        if (previousRanks.isEmpty()) {
-            previousRanks = newRanks
-            return emptyMap()
+    // Roda dentro do _uiState.update, que refaz o lambda quando o estado muda no meio: por isso só lê o
+    // previousRanks. Gravar o ranking e mostrar o banner (que também faz update) fica para o commitRanks.
+    private fun rankDeltasFor(participants: List<FriendBolao>, matches: List<Match>, shown: Map<String, Int>) =
+        rankDeltas(previousRanks, computeRanksMap(participants, matches), shown)
+
+    // Chamado depois do update: guarda o ranking que foi para a tela e avisa se você subiu.
+    private fun commitRanks() {
+        val state = _uiState.value
+        val oldRanks = previousRanks
+        previousRanks = computeRanksMap(state.participants, state.matches)
+        val myId = state.currentUser?.id ?: return
+        if ((rankDeltas(oldRanks, previousRanks, emptyMap())[myId] ?: 0) > 0) {
+            showBanner("🚀 Gol! Você passou e assumiu o #${previousRanks[myId]}!")
         }
-        val deltas = newRanks.mapValues { (id, newRank) ->
-            val oldRank = previousRanks[id] ?: newRank
-            oldRank - newRank
-        }
-        val myId = _uiState.value.currentUser?.id
-        if (myId != null) {
-            val myDelta = deltas[myId] ?: 0
-            val myNewRank = newRanks[myId]
-            if (myDelta > 0 && myNewRank != null) {
-                showBanner("🚀 Gol! Você passou e assumiu o #$myNewRank!")
-            }
-        }
-        previousRanks = newRanks
-        return deltas
     }
 
     fun equipShopItem(itemId: String) {

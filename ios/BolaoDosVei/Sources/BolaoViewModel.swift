@@ -1029,21 +1029,22 @@ final class BolaoViewModel: ObservableObject {
             accuracyPercent: accuracy
         )
 
-        // Compute Rank Deltas (▲ +N / ▼ -N) & trigger overtake banner
+        // Compute Rank Deltas (▲ +N / ▼ -N) & trigger overtake banner.
+        // As setas só mudam quando o ranking muda (senão a próxima chamada, sem mudança, apagava a seta na hora)
+        // e somem quando entra ou sai alguém ou a sala muda. É a mesma regra do rankDeltas do Android.
         let sortedByRank = friends.sorted { rankingPoints(for: $0) > rankingPoints(for: $1) }
         var newRanks: [String: Int] = [:]
-        var newDeltas: [String: Int] = [:]
-        for (idx, friend) in sortedByRank.enumerated() {
-            let rank = idx + 1
-            newRanks[friend.id] = rank
-            if let prev = previousRanks[friend.id] {
+        for (idx, friend) in sortedByRank.enumerated() { newRanks[friend.id] = idx + 1 }
+        if !newRanks.isEmpty && newRanks != previousRanks {
+            let sameGroup = Set(newRanks.keys) == Set(previousRanks.keys)
+            var newDeltas: [String: Int] = [:]
+            for friend in sortedByRank {
+                guard sameGroup, let prev = previousRanks[friend.id], let rank = newRanks[friend.id] else { continue }
                 newDeltas[friend.id] = prev - rank
                 if friend.isCurrentUser && prev - rank > 0 {
                     showBanner("🚀 Gol! Você passou e assumiu o #\(rank)!")
                 }
             }
-        }
-        if !newRanks.isEmpty {
             previousRanks = newRanks
             rankDeltas = newDeltas
         }
