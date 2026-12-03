@@ -1,10 +1,10 @@
 import Foundation
 
-/// Roda os casos de testdata/pontuacao.tsv e testdata/jogo-de-ouro.tsv, os mesmos do Android
+/// Roda os casos de testdata/pontuacao.tsv, testdata/jogo-de-ouro.tsv e testdata/sequencia.tsv, os mesmos do Android
 /// (PontuacaoCompartilhadaTest.kt). O workflow build-ios-ipa.yml compila este arquivo junto com
 /// Sources/Models.swift, sem simulador:
 ///   xcrun swiftc -parse-as-library -o pontuacao ios/BolaoDosVei/Sources/Models.swift ios/Tests/PontuacaoCheck.swift
-///   ./pontuacao testdata/pontuacao.tsv testdata/jogo-de-ouro.tsv
+///   ./pontuacao testdata/pontuacao.tsv testdata/jogo-de-ouro.tsv testdata/sequencia.tsv
 @main
 struct PontuacaoCheck {
     static let tab = Character(UnicodeScalar(UInt8(9)))
@@ -46,6 +46,7 @@ struct PontuacaoCheck {
         let argumentos = Array(CommandLine.arguments.dropFirst())
         let pontuacao = try casos(argumentos.first ?? "testdata/pontuacao.tsv", minimo: 10)
         let ouro = try casos(argumentos.dropFirst().first ?? "testdata/jogo-de-ouro.tsv", minimo: 5)
+        let sequencia = try casos(argumentos.dropFirst(2).first ?? "testdata/sequencia.tsv", minimo: 10)
 
         var erros: [String] = []
         for c in pontuacao {
@@ -89,8 +90,36 @@ struct PontuacaoCheck {
             }
         }
 
+        for c in sequencia {
+            let lista = { (texto: Substring) -> [Substring] in texto == "-" ? [] : texto.split(separator: ",") }
+            let antes = c.count == 8 ? c[1].split(separator: "/").compactMap { Int($0) } : []
+            guard antes.count == 5 else {
+                erros.append("linha mal formada: \(c.first ?? "")")
+                continue
+            }
+            let hoje = String(c[3])
+            var diasComJogo: [String: [String]] = [:]
+            for item in lista(c[4]) {
+                let partes = item.split(separator: "@")
+                diasComJogo[String(partes[1]), default: []].append(String(partes[0]))
+            }
+            let estado = StreakState(
+                currentStreak: antes[0], bestStreak: antes[1], iceShields: antes[2],
+                lastPlayedDay: c[2] == "-" ? nil : String(c[2]), frozenDays: antes[3]
+            )
+            let depois = updateStreakOnPrediction(
+                state: estado, todayKey: hoje, matchDays: diasComJogo, predictedIds: Set(lista(c[5]).map(String.init))
+            )
+            let caixa = streakLootBoxes(mark: antes[4], currentStreak: depois.currentStreak)
+            let obtido = "\(depois.currentStreak)/\(depois.bestStreak)/\(depois.iceShields)/\(depois.frozenDays)/\(caixa.mark) \(caixa.boxes)"
+            let esperado = "\(c[6]) \(c[7])"
+            if obtido != esperado || depois.lastPlayedDay != hoje {
+                erros.append("\(c[0]): sequência esperava \(esperado), veio \(obtido) (último dia \(depois.lastPlayedDay ?? "-"))")
+            }
+        }
+
         if erros.isEmpty {
-            print("pontuação: \(pontuacao.count) casos e Jogo de Ouro: \(ouro.count) casos iguais aos do Android")
+            print("pontuação: \(pontuacao.count) casos, Jogo de Ouro: \(ouro.count) e sequência: \(sequencia.count), iguais aos do Android")
         } else {
             erros.forEach { print($0) }
             exit(1)

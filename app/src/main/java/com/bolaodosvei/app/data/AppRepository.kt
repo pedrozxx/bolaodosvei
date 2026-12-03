@@ -1183,12 +1183,19 @@ class AppRepository(context: Context) {
     fun recordPredictionStreak(
         userId: String,
         todayKey: String,
-        lastMatchDayBeforeToday: String?
+        matchDays: Map<String, List<String>>,
+        predictedIds: Set<String>
     ): StreakState {
         val current = loadStreakState(userId)
-        val updated = updateStreakOnPrediction(current, todayKey, lastMatchDayBeforeToday)
+        val updated = updateStreakOnPrediction(current, todayKey, matchDays, predictedIds)
         if (updated != current) {
             saveStreakState(userId, updated)
+            // A caixa da sequência sai junto com a sequência gravada (se ela zerou, a marca volta junto).
+            val (boxes, mark) = streakLootBoxes(prefs.getInt("loot_streak_milestone_$userId", 0), updated.currentStreak)
+            prefs.edit()
+                .putInt("pending_loot_boxes_$userId", loadPendingLootBoxes(userId) + boxes)
+                .putInt("loot_streak_milestone_$userId", mark)
+                .apply()
         }
         return updated
     }
@@ -1198,19 +1205,16 @@ class AppRepository(context: Context) {
     fun loadPendingLootBoxes(userId: String): Int =
         prefs.getInt("pending_loot_boxes_$userId", 0).coerceAtLeast(0)
 
-    fun syncLootMilestones(userId: String, exactHits: Int, currentStreak: Int): Int {
+    /** Caixas das cravadas (uma a cada 3). As da sequência saem em [recordPredictionStreak]. */
+    fun syncLootMilestones(userId: String, exactHits: Int): Int {
         val exactMilestone = exactHits / 3
-        val streakMilestone = currentStreak / 7
         val prevExact = prefs.getInt("loot_exact_milestone_$userId", 0)
-        val prevStreak = prefs.getInt("loot_streak_milestone_$userId", 0)
-        val gained = (exactMilestone - prevExact).coerceAtLeast(0) + (streakMilestone - prevStreak).coerceAtLeast(0)
         var pending = loadPendingLootBoxes(userId)
-        if (gained > 0) {
-            pending += gained
+        if (exactMilestone > prevExact) {
+            pending += exactMilestone - prevExact
             prefs.edit()
                 .putInt("pending_loot_boxes_$userId", pending)
-                .putInt("loot_exact_milestone_$userId", maxOf(prevExact, exactMilestone))
-                .putInt("loot_streak_milestone_$userId", maxOf(prevStreak, streakMilestone))
+                .putInt("loot_exact_milestone_$userId", exactMilestone)
                 .apply()
         }
         return pending

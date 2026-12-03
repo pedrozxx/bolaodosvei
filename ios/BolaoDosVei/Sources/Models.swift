@@ -766,20 +766,29 @@ struct StreakState: Codable, Hashable {
     var frozenDays: Int = 0
 }
 
+/// Sequência 🔥, a mesma regra do Android (updateStreakOnPrediction em Models.kt): sobe 1 por dia em que a pessoa
+/// palpita e quebra se, entre o último dia palpitado e hoje, teve dia com jogo sem palpite em nenhum jogo dele. Cada
+/// Escudo de Gelo segura um desses dias; faltando escudo, volta a 1 e os escudos ficam. Casos em testdata/sequencia.tsv.
+/// `matchDays`: dia "yyyyMMdd" -> ids dos jogos daquele dia.
 func updateStreakOnPrediction(
     state: StreakState,
     todayKey: String,
-    lastMatchDayBeforeToday: String?
+    matchDays: [String: [String]],
+    predictedIds: Set<String>
 ) -> StreakState {
     if state.lastPlayedDay == todayKey {
         return state
     }
+    var missed = 0
+    if let last = state.lastPlayedDay {
+        missed = matchDays.filter { day, ids in
+            day > last && day < todayKey && !ids.contains(where: predictedIds.contains)
+        }.count
+    }
     var next = state
-    if state.lastPlayedDay == nil || lastMatchDayBeforeToday == nil || state.lastPlayedDay == lastMatchDayBeforeToday {
-        next.currentStreak += 1
-    } else if state.iceShields > 0 {
-        next.iceShields -= 1
-        next.frozenDays += 1
+    if missed <= state.iceShields {
+        next.iceShields -= missed
+        next.frozenDays += missed
         next.currentStreak += 1
     } else {
         next.currentStreak = 1
@@ -787,6 +796,13 @@ func updateStreakOnPrediction(
     next.bestStreak = max(next.bestStreak, next.currentStreak)
     next.lastPlayedDay = todayKey
     return next
+}
+
+/// Caixa Misteriosa da sequência, uma a cada 7 dias 🔥 (streakLootBoxes no Android). `mark` = múltiplos de 7 já
+/// pagos; a marca acompanha a sequência quando ela zera, então chegar a 7 de novo paga outra caixa. Só chamar com a
+/// sequência recém-gravada: um valor velho baixaria a marca e pagaria a mesma caixa duas vezes.
+func streakLootBoxes(mark: Int, currentStreak: Int) -> (boxes: Int, mark: Int) {
+    (max(0, currentStreak / 7 - mark), currentStreak / 7)
 }
 
 /// Mesma regra do Android (selectGoldenMatchId em Models.kt), para os dois apps darem o mesmo Jogo de Ouro:

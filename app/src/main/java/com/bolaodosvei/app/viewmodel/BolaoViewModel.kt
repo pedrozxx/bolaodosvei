@@ -146,7 +146,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val initialStreak = savedUser?.let { repository.loadStreakState(it.id) } ?: StreakState()
         val initialStats = computeUserStats(initialMatches, preds)
         val initialLootBoxes = savedUser?.let {
-            repository.syncLootMilestones(it.id, initialStats.exactHits, initialStreak.currentStreak)
+            repository.syncLootMilestones(it.id, initialStats.exactHits)
         } ?: 0
         val initialLastWeek = initialWeeklyPair.second
         val shouldShowCeremony = initialLastWeek != null && !repository.hasSeenWeeklyCeremony(initialLastWeek.weekLabel)
@@ -324,7 +324,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     } ?: (0 to repository.loadLastWeekResult())
                     val stats = computeUserStats(allSchedule, state.userPredictions)
                     val pendingBoxes = state.currentUser?.let { user ->
-                        repository.syncLootMilestones(user.id, stats.exactHits, state.streakState.currentStreak)
+                        repository.syncLootMilestones(user.id, stats.exactHits)
                     } ?: 0
                     val deltas = updateRanksAndNotify(state.participants, fetchedMatches)
                     val lastWeek = weeklyPair.second
@@ -1242,7 +1242,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             put(matchId, Prediction(matchId, clampedHome, clampedAway, finalJoker))
         }
         repository.savePredictions(user.id, updatedPreds)
-        val updatedStreak = repository.recordPredictionStreak(user.id, todayKey(), null)
+        // Dias com jogo dos últimos 7 dias (os encerrados, cada um no dia em que começou), para a sequência saber se
+        // algum ficou sem palpite. ponytail: sem os anteriores carregados (ESPN fora, ou ainda chegando na abertura)
+        // e antes da janela de 7 dias, o dia não é julgado e a sequência segue; julgar quando eles chegarem, se pesar.
+        val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
+        val matchDays = stateSnap.pastMatches.orEmpty().filter { it.kickoffEpochMillis > 0 }
+            .groupBy({ dayFormat.format(Date(it.kickoffEpochMillis)) }, { it.id })
+        val updatedStreak = repository.recordPredictionStreak(user.id, todayKey(), matchDays, updatedPreds.keys)
         _uiState.update { state ->
             val updatedShop = repository.creditMatchPoints(user.id, state.matches, updatedPreds, state.goldenMatchId)
             val weeklyPair = repository.recordWeeklyPointsAndCheckRollover(
@@ -1253,7 +1259,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 state.goldenMatchId
             )
             val stats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, updatedPreds)
-            val pendingBoxes = repository.syncLootMilestones(user.id, stats.exactHits, updatedStreak.currentStreak)
+            val pendingBoxes = repository.syncLootMilestones(user.id, stats.exactHits)
             state.copy(
                 userPredictions = updatedPreds,
                 shopState = updatedShop,

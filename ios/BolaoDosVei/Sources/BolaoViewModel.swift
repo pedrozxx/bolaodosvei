@@ -534,20 +534,28 @@ final class BolaoViewModel: ObservableObject {
         predictions = updated
         repository.savePredictions(userId: user.id, predictions: updated)
 
-        // Update Daily Streak 🔥 (auto-consumes Ice Shield 🧊 if a match day was missed)
+        // Sequência 🔥 (gasta Escudo de Gelo 🧊 por dia com jogo que ficou sem palpite). Dias com jogo dos últimos
+        // 7 dias: os encerrados, cada um no dia em que começou. ponytail: sem os anteriores carregados (ESPN fora, ou
+        // ainda chegando na abertura) e antes da janela de 7 dias, o dia não é julgado e a sequência segue; julgar
+        // quando eles chegarem, se pesar.
         let todayKey = repository.currentTodayKey()
         let prevStreak = streakState
-        let lastMatchDayBeforeToday: String? = (prevStreak.lastPlayedDay != nil && prevStreak.lastPlayedDay != todayKey)
-            ? prevStreak.lastPlayedDay
-            : nil
+        var matchDays: [String: [String]] = [:]
+        for match in pastMatches ?? [] {
+            if let kickoff = match.kickoffDate {
+                matchDays[repository.dayKey(for: kickoff), default: []].append(match.id)
+            }
+        }
         let nextStreak = updateStreakOnPrediction(
             state: prevStreak,
             todayKey: todayKey,
-            lastMatchDayBeforeToday: lastMatchDayBeforeToday
+            matchDays: matchDays,
+            predictedIds: Set(updated.keys)
         )
         if nextStreak != prevStreak {
             streakState = nextStreak
             repository.saveStreakState(userId: user.id, state: nextStreak)
+            repository.recordStreakLootBoxes(userId: user.id, before: prevStreak, after: nextStreak)
         }
 
         rebuildFriendsAndStats()
@@ -1050,7 +1058,8 @@ final class BolaoViewModel: ObservableObject {
 
         if let user = currentUser {
             let opened = repository.loadLootBoxesOpened(userId: user.id)
-            let earnedBoxes = (exact / 3) + (streakState.currentStreak / 7)
+            let earnedBoxes = (exact / 3)
+                + repository.streakLootBoxesEarned(userId: user.id, currentStreak: streakState.currentStreak)
             pendingLootBoxes = max(0, earnedBoxes - opened)
             if let lw = lastWeekResult, repository.loadLastCeremonyWeekLabel() != lw.weekLabel {
                 showWeeklyCeremony = true

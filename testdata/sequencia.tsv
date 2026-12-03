@@ -1,0 +1,25 @@
+# Casos da sequência 🔥 e do Escudo de Gelo que o Android (PontuacaoCompartilhadaTest.kt) e o iOS
+# (ios/Tests/PontuacaoCheck.swift) rodam: updateStreakOnPrediction e, logo depois, streakLootBoxes.
+# Regra: a sequência sobe 1 por dia em que a pessoa palpita. Quebra se, entre o último dia palpitado e hoje, teve
+# dia com jogo sem palpite em nenhum jogo dele (palpitar na segunda o jogo da terça vale para a terça). Cada Escudo
+# de Gelo segura um desses dias; faltando escudo, a sequência volta a 1 e os escudos ficam. A Caixa Misteriosa da
+# sequência sai a cada 7 dias: a marca (múltiplos de 7 já pagos) volta junto quando a sequência zera.
+# Colunas separadas por TAB: caso, antes, último dia palpitado (- = nunca), hoje, jogos anteriores (id@dia separados
+# por vírgula; - = nenhum), palpites (ids; - = nenhum), depois, caixas novas.
+# antes/depois = sequência/melhor/escudos/dias congelados/marca da caixa.
+primeiro palpite, mesmo com jogo antes	0/0/0/0/0	-	20261203	702@20261202	-	1/1/0/0/0	0
+de novo no mesmo dia não conta	3/5/0/0/0	20261203	20261203	-	-	3/5/0/0/0	0
+dia seguinte soma um	3/3/0/0/0	20261202	20261203	701@20261202	701	4/4/0/0/0	0
+dia sem jogo no meio não quebra	3/3/0/0/0	20261201	20261203	701@20261201	701	4/4/0/0/0	0
+dia com jogo e sem palpite quebra	3/5/0/0/0	20261201	20261203	702@20261202	-	1/5/0/0/0	0
+o Escudo de Gelo segura o dia perdido	3/3/1/0/0	20261201	20261203	702@20261202	-	4/4/0/1/0	0
+palpite feito antes vale para o dia	3/3/0/0/0	20261201	20261203	702@20261202	702	4/4/0/0/0	0
+um palpite entre os jogos do dia basta	3/3/0/0/0	20261201	20261203	702@20261202,703@20261202	703	4/4/0/0/0	0
+dois dias perdidos gastam dois escudos	3/3/2/0/0	20261201	20261204	702@20261202,703@20261203	-	4/4/0/2/0	0
+escudo a menos que os dias perdidos: zera e guarda o escudo	3/3/1/0/0	20261201	20261204	702@20261202,703@20261203	-	1/3/1/0/0	0
+jogo do último dia palpitado não conta	3/3/0/0/0	20261202	20261203	704@20261202	-	4/4/0/0/0	0
+jogo de antes do último palpite não conta	3/3/0/0/0	20261202	20261203	600@20261130	-	4/4/0/0/0	0
+7 dias seguidos dão uma caixa	6/6/0/0/0	20261202	20261203	-	-	7/7/0/0/1	1
+zerar leva a marca da caixa junto	14/14/0/0/2	20261201	20261203	702@20261202	-	1/14/0/0/0	0
+depois de zerar, 7 de novo dá outra caixa	6/14/0/0/0	20261202	20261203	-	-	7/14/0/0/1	1
+o escudo segura e a caixa do 14 vem	13/13/1/0/1	20261201	20261203	702@20261202	-	14/14/0/1/2	1

@@ -4,17 +4,20 @@ import com.bolaodosvei.app.model.League
 import com.bolaodosvei.app.model.Match
 import com.bolaodosvei.app.model.MatchStatus
 import com.bolaodosvei.app.model.Prediction
+import com.bolaodosvei.app.model.StreakState
 import com.bolaodosvei.app.model.TeamInfo
 import com.bolaodosvei.app.model.calculatePredictionPoints
 import com.bolaodosvei.app.model.creditablePredictionPoints
 import com.bolaodosvei.app.model.selectGoldenMatchId
+import com.bolaodosvei.app.model.streakLootBoxes
+import com.bolaodosvei.app.model.updateStreakOnPrediction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * Roda os casos de testdata/pontuacao.tsv e testdata/jogo-de-ouro.tsv, os mesmos que o iOS roda em
+ * Roda os casos de testdata/pontuacao.tsv, testdata/jogo-de-ouro.tsv e testdata/sequencia.tsv, os mesmos que o iOS roda em
  * ios/Tests/PontuacaoCheck.swift.
  */
 class PontuacaoCompartilhadaTest {
@@ -77,6 +80,25 @@ class PontuacaoCompartilhadaTest {
             }
             val obtido = selectGoldenMatchId(jogos, dia) ?: "-"
             if (obtido == esperado) null else "$caso: esperava $esperado, veio $obtido"
+        }
+        assertTrue(erros.joinToString(separator = " | "), erros.isEmpty())
+    }
+
+    @Test
+    fun `sequencia e escudo de gelo batem com a tabela compartilhada com o iOS`() {
+        fun lista(texto: String) = if (texto == "-") emptyList() else texto.split(',')
+        val erros = casos("sequencia.tsv", minimo = 10).mapNotNull { colunas ->
+            assertEquals("colunas no caso: ${colunas.first()}", 8, colunas.size)
+            val (seq, melhor, escudos, congelados, marca) = colunas[1].split('/').map { it.toInt() }
+            val antes = StreakState(seq, melhor, escudos, colunas[2].takeIf { it != "-" }, congelados)
+            val hoje = colunas[3]
+            val diasComJogo = lista(colunas[4]).map { it.split('@') }.groupBy({ it[1] }, { it[0] })
+            val depois = updateStreakOnPrediction(antes, hoje, diasComJogo, lista(colunas[5]).toSet())
+            val (caixas, marcaNova) = streakLootBoxes(marca, depois.currentStreak)
+            val obtido = with(depois) { "$currentStreak/$bestStreak/$iceShields/$frozenDays/$marcaNova $caixas" }
+            val esperado = "${colunas[6]} ${colunas[7]}"
+            if (obtido == esperado && depois.lastPlayedDay == hoje) null
+            else "${colunas[0]}: esperava $esperado, veio $obtido (último dia ${depois.lastPlayedDay})"
         }
         assertTrue(erros.joinToString(separator = " | "), erros.isEmpty())
     }

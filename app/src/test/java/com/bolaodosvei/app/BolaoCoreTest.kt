@@ -189,29 +189,29 @@ class BolaoCoreTest {
     @Test
     fun updateStreakOnPrediction_handlesContinueIceShieldAndReset() {
         val initial = StreakState()
-        val day1 = updateStreakOnPrediction(initial, "20261201", null)
+        val day1 = updateStreakOnPrediction(initial, "20261201", emptyMap(), emptySet())
         assertEquals(1, day1.currentStreak)
         assertEquals(1, day1.bestStreak)
         assertEquals("20261201", day1.lastPlayedDay)
 
         // Same day again => unchanged
-        val sameDay = updateStreakOnPrediction(day1, "20261201", "20261130")
+        val sameDay = updateStreakOnPrediction(day1, "20261201", emptyMap(), emptySet())
         assertEquals(day1, sameDay)
 
         // Next match day consecutive => increments
-        val day2 = updateStreakOnPrediction(day1, "20261202", "20261201")
+        val day2 = updateStreakOnPrediction(day1, "20261202", mapOf("20261201" to listOf("m1")), setOf("m1"))
         assertEquals(2, day2.currentStreak)
         assertEquals(2, day2.bestStreak)
 
-        // Missed 20261203, with 1 ice shield => consumes shield and increments
+        // Missed 20261203 (match day without a prediction), with 1 ice shield => consumes shield and increments
         val withShield = day2.copy(iceShields = 1)
-        val savedByShield = updateStreakOnPrediction(withShield, "20261204", "20261203")
+        val savedByShield = updateStreakOnPrediction(withShield, "20261204", mapOf("20261203" to listOf("m3")), emptySet())
         assertEquals(3, savedByShield.currentStreak)
         assertEquals(0, savedByShield.iceShields)
         assertEquals(1, savedByShield.frozenDays)
 
         // Missed 20261205, without shield => resets to 1, preserves bestStreak
-        val reset = updateStreakOnPrediction(savedByShield, "20261206", "20261205")
+        val reset = updateStreakOnPrediction(savedByShield, "20261206", mapOf("20261205" to listOf("m5")), emptySet())
         assertEquals(1, reset.currentStreak)
         assertEquals(3, reset.bestStreak)
     }

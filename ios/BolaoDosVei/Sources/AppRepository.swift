@@ -777,6 +777,21 @@ final class AppRepository {
         }
     }
 
+    /// Caixas da sequência já ganhas (uma a cada 7 dias 🔥). Ficam gravadas porque a sequência pode zerar: as que já
+    /// vieram não somem. Sem nada gravado (antes desta versão), parte da conta antiga, currentStreak / 7.
+    func streakLootBoxesEarned(userId: String, currentStreak: Int) -> Int {
+        defaults.object(forKey: "loot_streak_boxes_\(userId)") as? Int ?? currentStreak / 7
+    }
+
+    /// Chamar junto com saveStreakState, com a sequência de antes e a recém-gravada (ver streakLootBoxes).
+    func recordStreakLootBoxes(userId: String, before: StreakState, after: StreakState) {
+        let earned = streakLootBoxesEarned(userId: userId, currentStreak: before.currentStreak)
+        let mark = defaults.object(forKey: "loot_streak_milestone_\(userId)") as? Int ?? before.currentStreak / 7
+        let step = streakLootBoxes(mark: mark, currentStreak: after.currentStreak)
+        defaults.set(step.mark, forKey: "loot_streak_milestone_\(userId)")
+        defaults.set(earned + step.boxes, forKey: "loot_streak_boxes_\(userId)")
+    }
+
     func loadLootBoxesOpened(userId: String) -> Int {
         defaults.integer(forKey: "loot_opened_\(userId)")
     }
@@ -828,11 +843,16 @@ final class AppRepository {
     }
 
     private func todayKey() -> String {
+        dayKey(for: Date())
+    }
+
+    /// Dia "yyyyMMdd" no fuso do aparelho, o mesmo formato do todayKey.
+    func dayKey(for date: Date) -> String {
         let fmt = DateFormatter()
         fmt.calendar = Calendar(identifier: .gregorian)
         fmt.timeZone = TimeZone.current
         fmt.dateFormat = "yyyyMMdd"
-        return fmt.string(from: Date())
+        return fmt.string(from: date)
     }
 
     // MARK: - Chat Persistence & Cross-Platform Sync

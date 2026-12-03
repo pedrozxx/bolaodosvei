@@ -637,39 +637,41 @@ data class StreakState(
     val frozenDays: Int = 0
 )
 
+/**
+ * Sequência 🔥: sobe 1 por dia em que a pessoa palpita. Quebra se, entre o último dia palpitado e hoje, teve dia com
+ * jogo sem palpite em nenhum jogo dele (palpitar na segunda o jogo da terça vale para a terça). Cada Escudo de Gelo
+ * segura um desses dias; faltando escudo, a sequência volta a 1 e os escudos ficam. Casos em testdata/sequencia.tsv.
+ * [matchDays]: dia "yyyyMMdd" -> ids dos jogos daquele dia.
+ */
 fun updateStreakOnPrediction(
     state: StreakState,
     todayKey: String,
-    lastMatchDayBeforeToday: String?
+    matchDays: Map<String, List<String>>,
+    predictedIds: Set<String>
 ): StreakState {
-    if (state.lastPlayedDay == todayKey) return state
-    val continued = state.lastPlayedDay == null ||
-        lastMatchDayBeforeToday == null ||
-        state.lastPlayedDay == lastMatchDayBeforeToday
-    return if (continued) {
-        val next = state.currentStreak + 1
-        state.copy(
-            currentStreak = next,
-            bestStreak = maxOf(state.bestStreak, next),
-            lastPlayedDay = todayKey
-        )
-    } else if (state.iceShields > 0) {
-        val next = state.currentStreak + 1
-        state.copy(
-            currentStreak = next,
-            bestStreak = maxOf(state.bestStreak, next),
-            iceShields = state.iceShields - 1,
-            lastPlayedDay = todayKey,
-            frozenDays = state.frozenDays + 1
-        )
-    } else {
-        state.copy(
-            currentStreak = 1,
-            bestStreak = maxOf(state.bestStreak, 1),
-            lastPlayedDay = todayKey
-        )
+    val last = state.lastPlayedDay
+    if (last == todayKey) return state
+    val missed = if (last == null) 0 else matchDays.count { (day, ids) ->
+        day > last && day < todayKey && ids.none { it in predictedIds }
     }
+    val held = missed <= state.iceShields
+    val next = if (held) state.currentStreak + 1 else 1
+    return state.copy(
+        currentStreak = next,
+        bestStreak = maxOf(state.bestStreak, next),
+        iceShields = if (held) state.iceShields - missed else state.iceShields,
+        frozenDays = if (held) state.frozenDays + missed else state.frozenDays,
+        lastPlayedDay = todayKey
+    )
 }
+
+/**
+ * Caixa Misteriosa da sequência, uma a cada 7 dias 🔥. [mark] = múltiplos de 7 já pagos; a marca acompanha a
+ * sequência quando ela zera, então chegar a 7 de novo paga outra caixa. Só chamar com a sequência recém-gravada:
+ * um valor velho baixaria a marca e pagaria a mesma caixa duas vezes. Devolve (caixas novas, marca nova).
+ */
+fun streakLootBoxes(mark: Int, currentStreak: Int): Pair<Int, Int> =
+    (currentStreak / 7 - mark).coerceAtLeast(0) to currentStreak / 7
 
 fun selectGoldenMatchId(matches: List<Match>, todayKey: String): String? {
     val candidates = matches
