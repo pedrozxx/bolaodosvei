@@ -64,7 +64,8 @@ fun FriendsScreen(
     lastWeekResult: LastWeekResult? = null,
     roomPin: String = "",
     onSetRoomPin: (String) -> Unit = {},
-    onRemoveParticipant: (userId: String, name: String) -> Unit = { _, _ -> }
+    onRemoveParticipant: (userId: String, name: String) -> Unit = { _, _ -> },
+    rankDeltas: Map<String, Int> = emptyMap()
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = activeTheme.brandFill
@@ -576,6 +577,17 @@ fun FriendsScreen(
                                 fontWeight = FontWeight.Black,
                                 modifier = Modifier.width(28.dp)
                             )
+                            val delta = rankDeltas[person.id] ?: 0
+                            if (delta != 0) {
+                                Text(
+                                    text = if (delta > 0) "▲+$delta" else "▼${kotlin.math.abs(delta)}",
+                                    color = if (delta > 0) EmeraldAccent else LiveRed,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                            }
                             UserAvatarBadge(
                                 name = person.name,
                                 colorHex = person.avatarColorHex,

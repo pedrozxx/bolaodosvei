@@ -59,7 +59,9 @@ fun ShopScreen(
     onBuyItem: (String) -> Unit,
     onEquipItem: (String) -> Unit,
     dailyChallenges: List<DailyChallenge> = emptyList(),
-    onClaimChallenge: (String) -> Unit = {}
+    onClaimChallenge: (String) -> Unit = {},
+    pendingLootBoxes: Int = 0,
+    onOpenLootBox: () -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
     val haptic = LocalHapticFeedback.current
@@ -124,6 +126,7 @@ fun ShopScreen(
                     lastPreviewedItemId = item.id
                 }
             }
+            ShopCategory.POWER_UP -> Unit
         }
     }
 
@@ -157,6 +160,55 @@ fun ShopScreen(
                     clearPreviews()
                 }
             )
+        }
+
+        // Caixa Misteriosa por Mérito
+        if (pendingLootBoxes > 0) {
+            item(contentType = "mystery_loot_box") {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (activeTheme.isLightTheme) activeTheme.cardColor else StudioObsidianShell,
+                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🎁 Caixa Misteriosa ($pendingLootBoxes)",
+                                color = GoldAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Ganhe pontos extras ou itens lendários exclusivos.",
+                                color = activeTheme.textSecondaryColor,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenLootBox()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (activeTheme.isLightTheme) StudioObsidianInset else Color.White,
+                                contentColor = if (activeTheme.isLightTheme) Color.White else StudioObsidianInset
+                            ),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("Abrir Caixa Misteriosa", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
 
         // Desafios Diários (Double-Nested Bento)
@@ -740,6 +792,21 @@ private fun BentoShopItemCard(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
+                        if (item.isLootOnly) {
+                            Surface(
+                                color = GoldAccent.copy(alpha = 0.18f),
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.5f))
+                            ) {
+                                Text(
+                                    text = "LENDÁRIO • CAIXA",
+                                    color = GoldAccent,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
@@ -766,7 +833,7 @@ private fun BentoShopItemCard(
                     border = BorderStroke(1.dp, insetBorder)
                 ) {
                     Text(
-                        text = "${item.price} PTS",
+                        text = if (item.isLootOnly) "EXCLUSIVO" else "${item.price} PTS",
                         color = GoldAccent,
                         style = TextStyle(
                             fontFamily = FontFamily.Monospace,
@@ -783,41 +850,43 @@ private fun BentoShopItemCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Ghost pill "Testar"
-                    OutlinedButton(
-                        onClick = onTogglePreview,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isPreviewed) GoldAccent else hairlineBorder
-                        ),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = null,
-                            tint = if (isPreviewed) {
-                                GoldAccent
-                            } else {
-                                activeTheme.textSecondaryColor
-                            },
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isPreviewed) "Testando" else "Testar",
-                            color = if (isPreviewed) {
-                                GoldAccent
-                            } else {
-                                activeTheme.textSecondaryColor
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (item.category != ShopCategory.POWER_UP) {
+                        OutlinedButton(
+                            onClick = onTogglePreview,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isPreviewed) GoldAccent else hairlineBorder
+                            ),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = if (isPreviewed) {
+                                    GoldAccent
+                                } else {
+                                    activeTheme.textSecondaryColor
+                                },
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isPreviewed) "Testando" else "Testar",
+                                color = if (isPreviewed) {
+                                    GoldAccent
+                                } else {
+                                    activeTheme.textSecondaryColor
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
                     when {
-                        isEquipped -> {
+                        isEquipped && item.category != ShopCategory.POWER_UP -> {
                             Surface(
                                 color = itemAccent.copy(alpha = 0.16f),
                                 shape = CircleShape,
@@ -843,7 +912,7 @@ private fun BentoShopItemCard(
                                 }
                             }
                         }
-                        isOwned -> {
+                        isOwned && item.category != ShopCategory.POWER_UP -> {
                             Button(
                                 onClick = onEquip,
                                 colors = ButtonDefaults.buttonColors(
@@ -856,6 +925,25 @@ private fun BentoShopItemCard(
                             ) {
                                 Text(
                                     text = "Equipar",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        item.isLootOnly -> {
+                            Button(
+                                onClick = {},
+                                enabled = false,
+                                colors = ButtonDefaults.buttonColors(
+                                    disabledContainerColor = insetPedestalColor,
+                                    disabledContentColor = activeTheme.textSecondaryColor
+                                ),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(
+                                    text = "Só na Caixa",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )

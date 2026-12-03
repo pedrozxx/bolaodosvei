@@ -583,6 +583,7 @@ enum ShopCategory: String, CaseIterable, Codable {
     case avatarFrame = "Molduras"
     case titleBadge = "Títulos"
     case chatFlair = "Chat VIP"
+    case powerUp = "Poderes"
 
     var label: String { rawValue }
 }
@@ -595,6 +596,27 @@ struct ShopItem: Identifiable, Hashable {
     let category: ShopCategory
     let accentHex: UInt64
     let badgeText: String
+    let isLootOnly: Bool
+
+    init(
+        id: String,
+        name: String,
+        description: String,
+        price: Int,
+        category: ShopCategory,
+        accentHex: UInt64,
+        badgeText: String,
+        isLootOnly: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.price = price
+        self.category = category
+        self.accentHex = accentHex
+        self.badgeText = badgeText
+        self.isLootOnly = isLootOnly
+    }
 }
 
 struct UserShopState: Hashable {
@@ -696,6 +718,35 @@ enum ShopCatalog {
             category: .chatFlair,
             accentHex: 0xFFFFD600,
             badgeText: "VIP"
+        ),
+        ShopItem(
+            id: "powerup_ice_shield",
+            name: "Escudo de Gelo",
+            description: "Congela e protege seu streak 🔥 se você perder 1 dia de jogos.",
+            price: 30,
+            category: .powerUp,
+            accentHex: 0xFF38BDF8,
+            badgeText: "🧊 ESCUDO"
+        ),
+        ShopItem(
+            id: "frame_mythic_obsidian",
+            name: "Moldura Obsidiana Mítica",
+            description: "Exclusiva da Caixa Misteriosa: brilho mítico esmeralda-obsidiana.",
+            price: 0,
+            category: .avatarFrame,
+            accentHex: 0xFF10B981,
+            badgeText: "MÍTICA",
+            isLootOnly: true
+        ),
+        ShopItem(
+            id: "title_oraculo_supremo",
+            name: "Oráculo Supremo",
+            description: "Título lendário exclusivo da Caixa Misteriosa.",
+            price: 0,
+            category: .titleBadge,
+            accentHex: 0xFFA855F7,
+            badgeText: "Oráculo Supremo",
+            isLootOnly: true
         )
     ]
 
@@ -703,6 +754,85 @@ enum ShopCatalog {
         guard let id = id, !id.isEmpty else { return nil }
         return items.first { $0.id == id }
     }
+}
+
+// MARK: - Streak, Golden Match, Live Thermometer, Reactions & Mystery Loot
+
+struct StreakState: Codable, Hashable {
+    var currentStreak: Int = 0
+    var bestStreak: Int = 0
+    var iceShields: Int = 0
+    var lastPlayedDay: String? = nil
+    var frozenDays: Int = 0
+}
+
+func updateStreakOnPrediction(
+    state: StreakState,
+    todayKey: String,
+    lastMatchDayBeforeToday: String?
+) -> StreakState {
+    if state.lastPlayedDay == todayKey {
+        return state
+    }
+    var next = state
+    if state.lastPlayedDay == nil || lastMatchDayBeforeToday == nil || state.lastPlayedDay == lastMatchDayBeforeToday {
+        next.currentStreak += 1
+    } else if state.iceShields > 0 {
+        next.iceShields -= 1
+        next.frozenDays += 1
+        next.currentStreak += 1
+    } else {
+        next.currentStreak = 1
+    }
+    next.bestStreak = max(next.bestStreak, next.currentStreak)
+    next.lastPlayedDay = todayKey
+    return next
+}
+
+func selectGoldenMatchId(matches: [Match], todayKey: String) -> String? {
+    let todayCandidates = matches.filter { $0.dayOffset == 0 || $0.isLiveNow }
+    let pool = todayCandidates.isEmpty ? matches : todayCandidates
+    guard !pool.isEmpty else { return nil }
+    let sorted = pool.sorted { $0.id < $1.id }
+    let hash = abs(todayKey.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) })
+    return sorted[hash % sorted.count].id
+}
+
+func computeLiveGoalThermometer(match: Match, prediction: Prediction?) -> String? {
+    guard match.status == .live || match.status == .halftime, let pred = prediction else {
+        return nil
+    }
+    let pts = calculatePredictionPoints(match: match, prediction: pred)
+    let basePts = pred.isJoker ? pts / 2 : pts
+    if basePts == 10 {
+        return "🎯 CRAVANDO +\(pts) AGORA!"
+    }
+    let homeDiff = pred.homeScore - match.homeScore
+    let awayDiff = pred.awayScore - match.awayScore
+    if homeDiff == 1 && awayDiff == 0 {
+        return "⚡ Falta 1 gol do \(match.homeTeam.shortName) para cravar!"
+    }
+    if awayDiff == 1 && homeDiff == 0 {
+        return "⚡ Falta 1 gol do \(match.awayTeam.shortName) para cravar!"
+    }
+    if pts > 0 {
+        return "✅ Pontuando (+\(pts) pts)"
+    }
+    return nil
+}
+
+struct LiveReactionEvent: Identifiable, Hashable {
+    let id: Int64
+    let emoji: String
+    let senderName: String
+}
+
+struct LootBoxReward: Identifiable, Hashable {
+    var id: String { "\(title)_\(bonusPoints)_\(unlockedItem?.id ?? "pts")" }
+    let title: String
+    let description: String
+    let bonusPoints: Int
+    let unlockedItem: ShopItem?
 }
 
 // MARK: - GitHub Releases Auto-Update Model

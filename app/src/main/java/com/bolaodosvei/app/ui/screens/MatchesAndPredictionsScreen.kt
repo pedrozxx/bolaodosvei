@@ -71,7 +71,9 @@ fun MatchesAndPredictionsScreen(
     isLoadingPastMatches: Boolean = false,
     onShowPast: () -> Unit = {},
     pendingVaultResults: List<VaultMatchResult> = emptyList(),
-    onOpenVault: () -> Unit = {}
+    onOpenVault: () -> Unit = {},
+    goldenMatchId: String? = null,
+    onSendLiveReaction: (String) -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
     val ctaBg = activeTheme.brandFill
@@ -328,8 +330,10 @@ fun MatchesAndPredictionsScreen(
                         savedPrediction = userPredictions[match.id],
                         otherFriends = participants.filter { !it.isCurrentUser },
                         leagueStandings = leagueTable,
+                        isGoldenMatch = match.id == goldenMatchId,
                         onSavePrediction = { h, a -> onSavePrediction(match.id, h, a) },
-                        onToggleJoker = { onToggleJoker(match.id) }
+                        onToggleJoker = { onToggleJoker(match.id) },
+                        onSendLiveReaction = onSendLiveReaction
                     )
                 }
             }
@@ -398,8 +402,10 @@ private fun MatchPredictionCard(
     savedPrediction: Prediction?,
     otherFriends: List<FriendBolao>,
     leagueStandings: List<StandingRow>,
+    isGoldenMatch: Boolean = false,
     onSavePrediction: (Int, Int) -> Unit,
-    onToggleJoker: () -> Unit
+    onToggleJoker: () -> Unit,
+    onSendLiveReaction: (String) -> Unit = {}
 ) {
     val activeTheme = LocalBolaoTheme.current
     val haptic = LocalHapticFeedback.current
@@ -431,8 +437,9 @@ private fun MatchPredictionCard(
         shape = RoundedCornerShape(22.dp),
         color = activeTheme.cardColor,
         border = BorderStroke(
-            width = 1.dp,
+            width = if (isGoldenMatch) 1.5.dp else 1.dp,
             color = when {
+                isGoldenMatch -> GoldAccent.copy(alpha = 0.8f)
                 isLive -> LiveRed.copy(alpha = 0.55f)
                 isJoker -> GoldAccent.copy(alpha = 0.65f)
                 else -> activeTheme.borderColor
@@ -441,6 +448,23 @@ private fun MatchPredictionCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
+            if (isGoldenMatch) {
+                Surface(
+                    color = GoldAccent.copy(alpha = 0.16f),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    Text(
+                        text = "★ JOGO DE OURO (+5 pts)",
+                        color = GoldAccent,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            }
             // Top Telemetry Header
             Row(
                 modifier = Modifier
@@ -581,6 +605,55 @@ private fun MatchPredictionCard(
                 match = match,
                 oracle = oracle
             )
+
+            if (isLive) {
+                val thermometer = computeLiveGoalThermometer(match, savedPrediction)
+                if (!thermometer.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = EmeraldAccent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = thermometer,
+                            color = EmeraldAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("⚽", "🔥", "🤡", "📺 VAR").forEach { emoji ->
+                        Surface(
+                            shape = CircleShape,
+                            color = activeTheme.surfaceColor,
+                            border = BorderStroke(1.dp, activeTheme.borderColor),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSendLiveReaction(emoji)
+                                }
+                        ) {
+                            Text(
+                                text = emoji,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 

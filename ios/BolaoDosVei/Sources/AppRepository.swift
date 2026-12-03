@@ -660,12 +660,15 @@ final class AppRepository {
     func creditMatchPoints(
         userId: String,
         matches: [Match],
-        predictions: [String: Prediction]
+        predictions: [String: Prediction],
+        goldenMatchId: String? = nil
     ) -> UserShopState {
         var current = readStoredShopData(userId: userId)
         var changed = false
         for match in matches {
-            let pts = creditablePredictionPoints(match: match, prediction: predictions[match.id])
+            let basePts = creditablePredictionPoints(match: match, prediction: predictions[match.id])
+            let goldenBonus = (match.id == goldenMatchId && basePts > 0) ? 5 : 0
+            let pts = basePts + goldenBonus
             let prev = current.creditedMatchPoints[match.id] ?? 0
             if pts > prev {
                 current.creditedMatchPoints[match.id] = pts
@@ -698,8 +701,11 @@ final class AppRepository {
     }
 
     func purchaseShopItem(userId: String, item: ShopItem) -> Result<UserShopState, Error> {
+        if item.isLootOnly {
+            return .failure(RepoError.message("Item exclusivo da Caixa Misteriosa!"))
+        }
         var current = readStoredShopData(userId: userId)
-        if current.ownedItemIds.contains(item.id) {
+        if item.id != "powerup_ice_shield" && current.ownedItemIds.contains(item.id) {
             return .success(loadShopState(userId: userId))
         }
         let earned = 30 + current.creditedMatchPoints.values.reduce(0, +) + current.bonusPoints
@@ -707,8 +713,14 @@ final class AppRepository {
         if available < item.price {
             return .failure(RepoError.message("Pontos insuficientes (precisa de \(item.price) pts)."))
         }
-        current.ownedItemIds.append(item.id)
         current.spentPoints += item.price
+        if item.id == "powerup_ice_shield" {
+            var streak = loadStreakState(userId: userId)
+            streak.iceShields += 1
+            saveStreakState(userId: userId, state: streak)
+            return .success(writeStoredShopData(userId: userId, data: current))
+        }
+        current.ownedItemIds.append(item.id)
         switch item.category {
         case .avatarFrame where current.equippedFrameId == nil:
             current.equippedFrameId = item.id
@@ -722,6 +734,15 @@ final class AppRepository {
         return .success(writeStoredShopData(userId: userId, data: current))
     }
 
+    func unlockLootReward(userId: String, item: ShopItem?, bonusPoints: Int) -> UserShopState {
+        var current = readStoredShopData(userId: userId)
+        if let item = item, !current.ownedItemIds.contains(item.id) {
+            current.ownedItemIds.append(item.id)
+        }
+        current.bonusPoints += bonusPoints
+        return writeStoredShopData(userId: userId, data: current)
+    }
+
     func equipShopItem(userId: String, item: ShopItem) -> UserShopState {
         var current = readStoredShopData(userId: userId)
         guard current.ownedItemIds.contains(item.id) else {
@@ -731,8 +752,46 @@ final class AppRepository {
         case .avatarFrame: current.equippedFrameId = item.id
         case .titleBadge: current.equippedTitleId = item.id
         case .chatFlair: current.equippedFlairId = item.id
+        case .powerUp: break
         }
         return writeStoredShopData(userId: userId, data: current)
+    }
+
+    // MARK: - Streak, Loot Box & Weekly Ceremony Persistence
+
+    func currentTodayKey() -> String {
+        todayKey()
+    }
+
+    func loadStreakState(userId: String) -> StreakState {
+        guard let data = defaults.data(forKey: "streak_state_\(userId)"),
+              let decoded = try? JSONDecoder().decode(StreakState.self, from: data) else {
+            return StreakState()
+        }
+        return decoded
+    }
+
+    func saveStreakState(userId: String, state: StreakState) {
+        if let data = try? JSONEncoder().encode(state) {
+            defaults.set(data, forKey: "streak_state_\(userId)")
+        }
+    }
+
+    func loadLootBoxesOpened(userId: String) -> Int {
+        defaults.integer(forKey: "loot_opened_\(userId)")
+    }
+
+    func incrementLootBoxesOpened(userId: String) {
+        let next = loadLootBoxesOpened(userId: userId) + 1
+        defaults.set(next, forKey: "loot_opened_\(userId)")
+    }
+
+    func loadLastCeremonyWeekLabel() -> String? {
+        defaults.string(forKey: "last_ceremony_week_label")
+    }
+
+    func saveLastCeremonyWeekLabel(_ label: String) {
+        defaults.set(label, forKey: "last_ceremony_week_label")
     }
 
     func loadClaimedChallenges(userId: String) -> Set<String> {

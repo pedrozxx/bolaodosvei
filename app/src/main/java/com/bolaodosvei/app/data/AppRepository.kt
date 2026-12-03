@@ -677,7 +677,8 @@ class AppRepository(context: Context) {
         user: UserAccount,
         matches: List<Match>,
         predictions: Map<String, Prediction>,
-        participants: List<FriendBolao>
+        participants: List<FriendBolao>,
+        goldenMatchId: String? = null
     ): Pair<Int, LastWeekResult?> {
         val nowWeekId = currentIsoWeekId()
         val savedWeekId = prefs.getString("active_week_id", null)
@@ -734,7 +735,8 @@ class AppRepository(context: Context) {
         var changed = false
         matches.forEach { match ->
             if (match.status != MatchStatus.SCHEDULED) {
-                val pts = calculatePredictionPoints(match, predictions[match.id])
+                val basePts = calculatePredictionPoints(match, predictions[match.id])
+                val pts = if (basePts > 0 && match.id == goldenMatchId) basePts + 5 else basePts
                 if (weekPtsMap[match.id] != pts) {
                     weekPtsMap[match.id] = pts
                     changed = true
@@ -1050,13 +1052,15 @@ class AppRepository(context: Context) {
     fun creditMatchPoints(
         userId: String,
         matches: List<Match>,
-        predictions: Map<String, Prediction>
+        predictions: Map<String, Prediction>,
+        goldenMatchId: String? = null
     ): UserShopState {
         val current = readStoredShopData(userId)
         val updatedCredited = current.creditedMatchPoints.toMutableMap()
         var changed = false
         matches.forEach { match ->
-            val pts = creditablePredictionPoints(match, predictions[match.id])
+            val basePts = creditablePredictionPoints(match, predictions[match.id])
+            val pts = if (basePts > 0 && match.id == goldenMatchId) basePts + 5 else basePts
             val prev = updatedCredited[match.id] ?: 0
             if (pts > prev) {
                 updatedCredited[match.id] = pts
@@ -1099,13 +1103,22 @@ class AppRepository(context: Context) {
     }
 
     fun purchaseShopItem(userId: String, item: ShopItem): Result<UserShopState> {
+        if (item.isLootOnly) {
+            return Result.failure(IllegalStateException("Item exclusivo da Caixa Misteriosa!"))
+        }
         val current = readStoredShopData(userId)
-        if (current.ownedItemIds.contains(item.id)) {
+        val isConsumableShield = item.id == "powerup_ice_shield"
+        if (!isConsumableShield && current.ownedItemIds.contains(item.id)) {
             return Result.success(loadShopState(userId))
         }
         val available = (30 + current.creditedMatchPoints.values.sum() - current.spentPoints).coerceAtLeast(0)
         if (available < item.price) {
             return Result.failure(IllegalStateException("Pontos insuficientes (precisa de ${item.price} pts)."))
+        }
+        if (isConsumableShield) {
+            addIceShield(userId)
+            val updated = current.copy(spentPoints = current.spentPoints + item.price)
+            return Result.success(writeStoredShopData(userId, updated))
         }
         val updated = current.copy(
             ownedItemIds = current.ownedItemIds + item.id,
@@ -1126,8 +1139,124 @@ class AppRepository(context: Context) {
             ShopCategory.AVATAR_FRAME -> current.copy(equippedFrameId = item.id)
             ShopCategory.TITLE_BADGE -> current.copy(equippedTitleId = item.id)
             ShopCategory.CHAT_FLAIR -> current.copy(equippedFlairId = item.id)
+            ShopCategory.POWER_UP -> current
         }
         return writeStoredShopData(userId, updated)
+    }
+
+    // --- Streak & Ice Shields ---
+
+    fun loadStreakState(userId: String): StreakState {
+        val raw = prefs.getString("streak_state_$userId", null) ?: return StreakState()
+        return try {
+            val obj = JSONObject(raw)
+            StreakState(
+                currentStreak = obj.optInt("currentStreak", 0),
+                bestStreak = obj.optInt("bestStreak", 0),
+                iceShields = obj.optInt("iceShields", 0),
+                lastPlayedDay = obj.optString("lastPlayedDay", "").takeIf { it.isNotBlank() },
+                frozenDays = obj.optInt("frozenDays", 0)
+            )
+        } catch (_: Exception) {
+            StreakState()
+        }
+    }
+
+    fun saveStreakState(userId: String, state: StreakState) {
+        val obj = JSONObject().apply {
+            put("currentStreak", state.currentStreak)
+            put("bestStreak", state.bestStreak)
+            put("iceShields", state.iceShields)
+            if (!state.lastPlayedDay.isNullOrBlank()) put("lastPlayedDay", state.lastPlayedDay)
+            put("frozenDays", state.frozenDays)
+        }
+        prefs.edit().putString("streak_state_$userId", obj.toString()).apply()
+    }
+
+    fun addIceShield(userId: String): StreakState {
+        val current = loadStreakState(userId)
+        val updated = current.copy(iceShields = current.iceShields + 1)
+        saveStreakState(userId, updated)
+        return updated
+    }
+
+    fun recordPredictionStreak(
+        userId: String,
+        todayKey: String,
+        lastMatchDayBeforeToday: String?
+    ): StreakState {
+        val current = loadStreakState(userId)
+        val updated = updateStreakOnPrediction(current, todayKey, lastMatchDayBeforeToday)
+        if (updated != current) {
+            saveStreakState(userId, updated)
+        }
+        return updated
+    }
+
+    // --- Mystery Loot Boxes & Weekly Ceremony ---
+
+    fun loadPendingLootBoxes(userId: String): Int =
+        prefs.getInt("pending_loot_boxes_$userId", 0).coerceAtLeast(0)
+
+    fun syncLootMilestones(userId: String, exactHits: Int, currentStreak: Int): Int {
+        val exactMilestone = exactHits / 3
+        val streakMilestone = currentStreak / 7
+        val prevExact = prefs.getInt("loot_exact_milestone_$userId", 0)
+        val prevStreak = prefs.getInt("loot_streak_milestone_$userId", 0)
+        val gained = (exactMilestone - prevExact).coerceAtLeast(0) + (streakMilestone - prevStreak).coerceAtLeast(0)
+        var pending = loadPendingLootBoxes(userId)
+        if (gained > 0) {
+            pending += gained
+            prefs.edit()
+                .putInt("pending_loot_boxes_$userId", pending)
+                .putInt("loot_exact_milestone_$userId", maxOf(prevExact, exactMilestone))
+                .putInt("loot_streak_milestone_$userId", maxOf(prevStreak, streakMilestone))
+                .apply()
+        }
+        return pending
+    }
+
+    fun consumeMysteryLootBox(userId: String): LootBoxReward? {
+        val pending = loadPendingLootBoxes(userId)
+        if (pending <= 0) return null
+        prefs.edit().putInt("pending_loot_boxes_$userId", pending - 1).apply()
+
+        val shopData = readStoredShopData(userId)
+        val lockedLootItems = ShopCatalog.items.filter { it.isLootOnly && it.id !in shopData.ownedItemIds }
+        val roll = kotlin.random.Random.nextInt(100)
+        if (lockedLootItems.isNotEmpty() && roll < 45) {
+            val chosen = lockedLootItems.random()
+            val updated = shopData.copy(ownedItemIds = shopData.ownedItemIds + chosen.id)
+            writeStoredShopData(userId, updated)
+            return LootBoxReward(
+                title = "Item Mítico Desbloqueado!",
+                description = "Você tirou ${chosen.name} na Caixa Misteriosa!",
+                bonusPoints = 0,
+                unlockedItem = chosen
+            )
+        }
+
+        val bonus = listOf(15, 20, 25, 35).random()
+        val key = "loot_${System.currentTimeMillis()}"
+        val updatedCredited = shopData.creditedMatchPoints.toMutableMap().apply {
+            put(key, bonus)
+        }
+        writeStoredShopData(userId, shopData.copy(creditedMatchPoints = updatedCredited))
+        return LootBoxReward(
+            title = "+$bonus pts na Loja!",
+            description = "Caixa Misteriosa aberta com sucesso! Use seus pontos na Loja.",
+            bonusPoints = bonus,
+            unlockedItem = null
+        )
+    }
+
+    fun hasSeenWeeklyCeremony(weekLabel: String): Boolean =
+        weekLabel.isNotBlank() && prefs.getString("seen_ceremony_week", null) == weekLabel
+
+    fun markWeeklyCeremonySeen(weekLabel: String) {
+        if (weekLabel.isNotBlank()) {
+            prefs.edit().putString("seen_ceremony_week", weekLabel).apply()
+        }
     }
 
     fun creditBonusPoints(userId: String, bonusKey: String, points: Int): UserShopState {

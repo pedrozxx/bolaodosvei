@@ -298,7 +298,8 @@ data class NotificationSettings(
 enum class ShopCategory(val label: String) {
     AVATAR_FRAME("Molduras"),
     TITLE_BADGE("Títulos"),
-    CHAT_FLAIR("Chat VIP")
+    CHAT_FLAIR("Chat VIP"),
+    POWER_UP("Poderes")
 }
 
 data class ShopItem(
@@ -308,7 +309,8 @@ data class ShopItem(
     val price: Int,
     val category: ShopCategory,
     val accentHex: Long,
-    val badgeText: String
+    val badgeText: String,
+    val isLootOnly: Boolean = false
 )
 
 data class UserShopState(
@@ -410,6 +412,35 @@ object ShopCatalog {
             category = ShopCategory.CHAT_FLAIR,
             accentHex = 0xFFFFD600L,
             badgeText = "VIP"
+        ),
+        ShopItem(
+            id = "powerup_ice_shield",
+            name = "Escudo de Gelo",
+            description = "Congela seu streak por 1 dia de jogos se você esquecer de palpitar.",
+            price = 30,
+            category = ShopCategory.POWER_UP,
+            accentHex = 0xFF38BDF8L,
+            badgeText = "ESCUDO"
+        ),
+        ShopItem(
+            id = "frame_mythic_obsidian",
+            name = "Moldura Obsidiana Mítica",
+            description = "Exclusiva da Caixa Misteriosa: aura obsidiana com brilho esmeralda.",
+            price = 0,
+            category = ShopCategory.AVATAR_FRAME,
+            accentHex = 0xFF10B981L,
+            badgeText = "MÍTICA",
+            isLootOnly = true
+        ),
+        ShopItem(
+            id = "title_oraculo_supremo",
+            name = "Oráculo Supremo",
+            description = "Título exclusivo da Caixa Misteriosa para mestres da previsão.",
+            price = 0,
+            category = ShopCategory.TITLE_BADGE,
+            accentHex = 0xFFA855F7L,
+            badgeText = "Oráculo Supremo",
+            isLootOnly = true
         )
     )
 
@@ -597,6 +628,86 @@ fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
 /** Pontos que já podem virar crédito permanente na loja: só com o jogo encerrado (placar parcial ainda muda). */
 fun creditablePredictionPoints(match: Match, prediction: Prediction?): Int =
     if (match.status == MatchStatus.FINISHED) calculatePredictionPoints(match, prediction) else 0
+
+data class StreakState(
+    val currentStreak: Int = 0,
+    val bestStreak: Int = 0,
+    val iceShields: Int = 0,
+    val lastPlayedDay: String? = null,
+    val frozenDays: Int = 0
+)
+
+fun updateStreakOnPrediction(
+    state: StreakState,
+    todayKey: String,
+    lastMatchDayBeforeToday: String?
+): StreakState {
+    if (state.lastPlayedDay == todayKey) return state
+    val continued = state.lastPlayedDay == null ||
+        lastMatchDayBeforeToday == null ||
+        state.lastPlayedDay == lastMatchDayBeforeToday
+    return if (continued) {
+        val next = state.currentStreak + 1
+        state.copy(
+            currentStreak = next,
+            bestStreak = maxOf(state.bestStreak, next),
+            lastPlayedDay = todayKey
+        )
+    } else if (state.iceShields > 0) {
+        val next = state.currentStreak + 1
+        state.copy(
+            currentStreak = next,
+            bestStreak = maxOf(state.bestStreak, next),
+            iceShields = state.iceShields - 1,
+            lastPlayedDay = todayKey,
+            frozenDays = state.frozenDays + 1
+        )
+    } else {
+        state.copy(
+            currentStreak = 1,
+            bestStreak = maxOf(state.bestStreak, 1),
+            lastPlayedDay = todayKey
+        )
+    }
+}
+
+fun selectGoldenMatchId(matches: List<Match>, todayKey: String): String? {
+    val candidates = matches
+        .filter { it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }
+        .sortedBy { it.id }
+    if (candidates.isEmpty()) return null
+    val idx = kotlin.math.abs(todayKey.hashCode()) % candidates.size
+    return candidates[idx].id
+}
+
+fun computeLiveGoalThermometer(match: Match, prediction: Prediction?): String? {
+    if (prediction == null) return null
+    if (match.status != MatchStatus.LIVE && match.status != MatchStatus.HALFTIME) return null
+    val pts = calculatePredictionPoints(match, prediction)
+    if (prediction.homeScore == match.homeScore && prediction.awayScore == match.awayScore) {
+        return "🎯 CRAVANDO +$pts AGORA!"
+    }
+    if (prediction.homeScore == match.homeScore + 1 && prediction.awayScore == match.awayScore) {
+        return "⚡ Falta 1 gol do ${match.homeTeam.shortName} para cravar!"
+    }
+    if (prediction.awayScore == match.awayScore + 1 && prediction.homeScore == match.homeScore) {
+        return "⚡ Falta 1 gol do ${match.awayTeam.shortName} para cravar!"
+    }
+    return if (pts > 0) "✅ Pontuando (+$pts pts)" else null
+}
+
+data class LiveReactionEvent(
+    val id: Long,
+    val emoji: String,
+    val senderName: String
+)
+
+data class LootBoxReward(
+    val title: String,
+    val description: String,
+    val bonusPoints: Int,
+    val unlockedItem: ShopItem? = null
+)
 
 data class VaultMatchResult(
     val matchId: String,

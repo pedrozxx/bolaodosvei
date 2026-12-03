@@ -7,13 +7,17 @@ import com.bolaodosvei.app.model.MatchStatus
 import com.bolaodosvei.app.model.Prediction
 import com.bolaodosvei.app.model.ROOM_OWNER_INACTIVITY_LIMIT_MS
 import com.bolaodosvei.app.model.StandingRow
+import com.bolaodosvei.app.model.StreakState
 import com.bolaodosvei.app.model.TeamInfo
 import com.bolaodosvei.app.model.buildPendingVaultResults
 import com.bolaodosvei.app.model.calculatePredictionPoints
+import com.bolaodosvei.app.model.computeLiveGoalThermometer
 import com.bolaodosvei.app.model.computeMatchOracle
 import com.bolaodosvei.app.model.isNewerVersion
 import com.bolaodosvei.app.model.isValidEmail
 import com.bolaodosvei.app.model.resolveRoomOwnerId
+import com.bolaodosvei.app.model.selectGoldenMatchId
+import com.bolaodosvei.app.model.updateStreakOnPrediction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,9 +30,10 @@ class BolaoCoreTest {
         awayScore: Int = 1,
         status: MatchStatus = MatchStatus.FINISHED,
         homeName: String = "Flamengo",
-        awayName: String = "Vasco"
+        awayName: String = "Vasco",
+        id: String = "m1"
     ): Match = Match(
-        id = "m1",
+        id = id,
         league = League.BRASILEIRAO,
         homeTeam = TeamInfo(homeName, "FLA", 0xFFE53935),
         awayTeam = TeamInfo(awayName, "VAS", 0xFF334155),
@@ -179,5 +184,61 @@ class BolaoCoreTest {
         // Once m1 is claimed, remaining m2 has 0 pts total -> vault stays hidden
         val afterClaim = buildPendingVaultResults(listOf(m1, m2, m3), preds, mapOf("m1" to 20))
         assertTrue(afterClaim.isEmpty())
+    }
+
+    @Test
+    fun updateStreakOnPrediction_handlesContinueIceShieldAndReset() {
+        val initial = StreakState()
+        val day1 = updateStreakOnPrediction(initial, "20261201", null)
+        assertEquals(1, day1.currentStreak)
+        assertEquals(1, day1.bestStreak)
+        assertEquals("20261201", day1.lastPlayedDay)
+
+        // Same day again => unchanged
+        val sameDay = updateStreakOnPrediction(day1, "20261201", "20261130")
+        assertEquals(day1, sameDay)
+
+        // Next match day consecutive => increments
+        val day2 = updateStreakOnPrediction(day1, "20261202", "20261201")
+        assertEquals(2, day2.currentStreak)
+        assertEquals(2, day2.bestStreak)
+
+        // Missed 20261203, with 1 ice shield => consumes shield and increments
+        val withShield = day2.copy(iceShields = 1)
+        val savedByShield = updateStreakOnPrediction(withShield, "20261204", "20261203")
+        assertEquals(3, savedByShield.currentStreak)
+        assertEquals(0, savedByShield.iceShields)
+        assertEquals(1, savedByShield.frozenDays)
+
+        // Missed 20261205, without shield => resets to 1, preserves bestStreak
+        val reset = updateStreakOnPrediction(savedByShield, "20261206", "20261205")
+        assertEquals(1, reset.currentStreak)
+        assertEquals(3, reset.bestStreak)
+    }
+
+    @Test
+    fun selectGoldenMatchId_isDeterministicByDay() {
+        val matches = listOf(
+            sampleMatch(id = "m_b", status = MatchStatus.SCHEDULED),
+            sampleMatch(id = "m_a", status = MatchStatus.LIVE),
+            sampleMatch(id = "m_c", status = MatchStatus.SCHEDULED)
+        )
+        val pick1 = selectGoldenMatchId(matches, "20261203")
+        val pick2 = selectGoldenMatchId(matches.reversed(), "20261203")
+        assertTrue(pick1 != null)
+        assertEquals(pick1, pick2)
+        assertEquals(null, selectGoldenMatchId(emptyList(), "20261203"))
+    }
+
+    @Test
+    fun computeLiveGoalThermometer_reportsExactOneGoalAwayAndScoring() {
+        val live = sampleMatch(homeScore = 1, awayScore = 1, status = MatchStatus.LIVE)
+        assertEquals("🎯 CRAVANDO +10 AGORA!", computeLiveGoalThermometer(live, Prediction("m1", 1, 1)))
+        assertEquals("⚡ Falta 1 gol do FLA para cravar!", computeLiveGoalThermometer(live, Prediction("m1", 2, 1)))
+        assertEquals("⚡ Falta 1 gol do VAS para cravar!", computeLiveGoalThermometer(live, Prediction("m1", 1, 2)))
+
+        val liveLead = sampleMatch(homeScore = 2, awayScore = 0, status = MatchStatus.LIVE)
+        assertEquals("✅ Pontuando (+5 pts)", computeLiveGoalThermometer(liveLead, Prediction("m1", 1, 0)))
+        assertEquals(null, computeLiveGoalThermometer(liveLead, Prediction("m1", 0, 2)))
     }
 }

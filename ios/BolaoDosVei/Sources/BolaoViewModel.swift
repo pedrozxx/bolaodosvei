@@ -36,9 +36,19 @@ final class BolaoViewModel: ObservableObject {
     // Predictions, Weekly Cycle & Stats
     @Published var predictions: [String: Prediction] = [:]
     @Published var userStats: UserStats = UserStats()
+    @Published var streakState: StreakState = StreakState()
+    @Published var goldenMatchId: String? = nil
     @Published var weeklyPoints: Int = 0
     @Published var currentWeekLabel: String = ""
     @Published var lastWeekResult: LastWeekResult?
+    @Published var showWeeklyCeremony: Bool = false
+
+    // Live Rank Deltas, Reactions & Mystery Loot
+    @Published var rankDeltas: [String: Int] = [:]
+    private var previousRanks: [String: Int] = [:]
+    @Published var liveReactions: [LiveReactionEvent] = []
+    @Published var pendingLootBoxes: Int = 0
+    @Published var lastLootReward: LootBoxReward? = nil
 
     // Shop & Daily Challenges
     @Published var shopState: UserShopState = UserShopState()
@@ -134,6 +144,11 @@ final class BolaoViewModel: ObservableObject {
         if let user = user {
             predictions = repository.loadPredictions(userId: user.id)
             shopState = repository.loadShopState(userId: user.id)
+            streakState = repository.loadStreakState(userId: user.id)
+        }
+        goldenMatchId = selectGoldenMatchId(matches: matches, todayKey: repository.currentTodayKey())
+        if let lw = lastWeekResult, repository.loadLastCeremonyWeekLabel() != lw.weekLabel {
+            showWeeklyCeremony = true
         }
         chatMessages = repository.loadLocalChat(roomCode: savedRoom, currentUserId: user?.id)
         rebuildFriendsAndStats()
@@ -461,8 +476,14 @@ final class BolaoViewModel: ObservableObject {
         liveStandingLeagues.formUnion(standings.keys)
 
         if let user = currentUser {
-            shopState = repository.creditMatchPoints(userId: user.id, matches: upcomingMatches, predictions: predictions)
+            shopState = repository.creditMatchPoints(
+                userId: user.id,
+                matches: upcomingMatches,
+                predictions: predictions,
+                goldenMatchId: goldenMatchId
+            )
         }
+        goldenMatchId = selectGoldenMatchId(matches: matches, todayKey: repository.currentTodayKey())
         refreshPendingVault()
         rebuildFriendsAndStats()
         schedulePreMatchNotifications()
@@ -512,6 +533,23 @@ final class BolaoViewModel: ObservableObject {
         )
         predictions = updated
         repository.savePredictions(userId: user.id, predictions: updated)
+
+        // Update Daily Streak 🔥 (auto-consumes Ice Shield 🧊 if a match day was missed)
+        let todayKey = repository.currentTodayKey()
+        let prevStreak = streakState
+        let lastMatchDayBeforeToday: String? = (prevStreak.lastPlayedDay != nil && prevStreak.lastPlayedDay != todayKey)
+            ? prevStreak.lastPlayedDay
+            : nil
+        let nextStreak = updateStreakOnPrediction(
+            state: prevStreak,
+            todayKey: todayKey,
+            lastMatchDayBeforeToday: lastMatchDayBeforeToday
+        )
+        if nextStreak != prevStreak {
+            streakState = nextStreak
+            repository.saveStreakState(userId: user.id, state: nextStreak)
+        }
+
         rebuildFriendsAndStats()
 
         if !roomCode.isEmpty {
@@ -573,14 +611,82 @@ final class BolaoViewModel: ObservableObject {
         switch repository.purchaseShopItem(userId: user.id, item: item) {
         case .success(let newState):
             shopState = newState
+            if item.id == "powerup_ice_shield" {
+                streakState = repository.loadStreakState(userId: user.id)
+                showBanner("🧊 Escudo de Gelo adquirido! (\(streakState.iceShields)x)")
+            } else {
+                showBanner("\(item.name) desbloqueado!")
+            }
             rebuildFriendsAndStats()
-            showBanner("\(item.name) desbloqueado!")
             if !roomCode.isEmpty {
                 Task { await syncRoom() }
             }
         case .failure(let err):
             showBanner(err.localizedDescription)
         }
+    }
+
+    // MARK: - Live Reactions, Mystery Loot Box & Weekly Ceremony
+
+    func sendLiveReaction(_ emoji: String) {
+        let sender = currentUser?.name ?? "Você"
+        let event = LiveReactionEvent(
+            id: Int64(Date().timeIntervalSince1970 * 1000) ^ Int64.random(in: 1...9999),
+            emoji: emoji,
+            senderName: sender
+        )
+        liveReactions = (liveReactions + [event]).suffix(8).map { $0 }
+        sendQuickReaction("\(emoji) Reação ao vivo!")
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            dismissLiveReaction(event.id)
+        }
+    }
+
+    func dismissLiveReaction(_ id: Int64) {
+        liveReactions.removeAll { $0.id == id }
+    }
+
+    @discardableResult
+    func openMysteryLootBox() -> LootBoxReward? {
+        guard let user = currentUser, pendingLootBoxes > 0 else { return nil }
+        let lockedLootItems = ShopCatalog.items.filter {
+            $0.isLootOnly && !shopState.ownedItemIds.contains($0.id)
+        }
+        let reward: LootBoxReward
+        if let rareItem = lockedLootItems.randomElement(), Int.random(in: 0...99) < 45 {
+            shopState = repository.unlockLootReward(userId: user.id, item: rareItem, bonusPoints: 10)
+            reward = LootBoxReward(
+                title: "Item Mítico Desbloqueado!",
+                description: "Você ganhou \(rareItem.name) + 10 pts bônus!",
+                bonusPoints: 10,
+                unlockedItem: rareItem
+            )
+        } else {
+            let bonus = [15, 25, 35, 50].randomElement() ?? 20
+            shopState = repository.unlockLootReward(userId: user.id, item: nil, bonusPoints: bonus)
+            reward = LootBoxReward(
+                title: "Baú de Pontos!",
+                description: "+\(bonus) pontos creditados na sua Loja.",
+                bonusPoints: bonus,
+                unlockedItem: nil
+            )
+        }
+        repository.incrementLootBoxesOpened(userId: user.id)
+        lastLootReward = reward
+        rebuildFriendsAndStats()
+        return reward
+    }
+
+    func dismissLootReward() {
+        lastLootReward = nil
+    }
+
+    func dismissWeeklyCeremony() {
+        if let lw = lastWeekResult {
+            repository.saveLastCeremonyWeekLabel(lw.weekLabel)
+        }
+        showWeeklyCeremony = false
     }
 
     func equipShopItem(_ item: ShopItem) {
@@ -843,7 +949,9 @@ final class BolaoViewModel: ObservableObject {
     func totalPoints(for participantPredictions: [String: Prediction]) -> Int {
         let allMatches = Dictionary(grouping: upcomingMatches + matches, by: \.id).compactMapValues(\.first).values
         return allMatches.reduce(0) { sum, match in
-            sum + calculatePredictionPoints(match: match, prediction: participantPredictions[match.id])
+            let pts = calculatePredictionPoints(match: match, prediction: participantPredictions[match.id])
+            let goldenBonus = (match.id == goldenMatchId && pts > 0) ? 5 : 0
+            return sum + pts + goldenBonus
         }
     }
 
@@ -920,6 +1028,36 @@ final class BolaoViewModel: ObservableObject {
             currentStreak: streak,
             accuracyPercent: accuracy
         )
+
+        // Compute Rank Deltas (▲ +N / ▼ -N) & trigger overtake banner
+        let sortedByRank = friends.sorted { rankingPoints(for: $0) > rankingPoints(for: $1) }
+        var newRanks: [String: Int] = [:]
+        var newDeltas: [String: Int] = [:]
+        for (idx, friend) in sortedByRank.enumerated() {
+            let rank = idx + 1
+            newRanks[friend.id] = rank
+            if let prev = previousRanks[friend.id] {
+                newDeltas[friend.id] = prev - rank
+                if friend.isCurrentUser && prev - rank > 0 {
+                    showBanner("🚀 Gol! Você passou e assumiu o #\(rank)!")
+                }
+            }
+        }
+        if !newRanks.isEmpty {
+            previousRanks = newRanks
+            rankDeltas = newDeltas
+        }
+
+        if let user = currentUser {
+            let opened = repository.loadLootBoxesOpened(userId: user.id)
+            let earnedBoxes = (exact / 3) + (streakState.currentStreak / 7)
+            pendingLootBoxes = max(0, earnedBoxes - opened)
+            if let lw = lastWeekResult, repository.loadLastCeremonyWeekLabel() != lw.weekLabel {
+                showWeeklyCeremony = true
+            }
+        } else {
+            pendingLootBoxes = 0
+        }
 
         if let user = currentUser {
             let claimed = repository.loadClaimedChallenges(userId: user.id)

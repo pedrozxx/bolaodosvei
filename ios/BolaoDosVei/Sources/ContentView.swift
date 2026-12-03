@@ -191,7 +191,9 @@ struct ContentView: View {
                         DynamicIslandTicker(
                             matches: viewModel.matches,
                             accent: ObsidianTheme.brandText,
-                            themeTag: viewModel.selectedTheme.badgeTag
+                            themeTag: viewModel.selectedTheme.badgeTag,
+                            streakCount: viewModel.streakState.currentStreak,
+                            iceShields: viewModel.streakState.iceShields
                         )
                         Button {
                             viewModel.showSettings = true
@@ -268,6 +270,44 @@ struct ContentView: View {
                     onDismiss: { viewModel.closeRoundVault(claim: false) }
                 )
                 .zIndex(60)
+            }
+
+            if let lootReward = viewModel.lastLootReward {
+                MysteryLootModal(reward: lootReward) {
+                    viewModel.dismissLootReward()
+                }
+                .zIndex(65)
+            }
+
+            if viewModel.showWeeklyCeremony, let lastWeek = viewModel.lastWeekResult {
+                WeeklyCeremonyModal(
+                    lastWeek: lastWeek,
+                    currentWeekLabel: viewModel.currentWeekLabel
+                ) {
+                    viewModel.dismissWeeklyCeremony()
+                }
+                .zIndex(70)
+            }
+
+            if !viewModel.liveReactions.isEmpty {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 8) {
+                        ForEach(viewModel.liveReactions.suffix(4)) { ev in
+                            Text("\(ev.emoji) \(ev.senderName.components(separatedBy: " ").first ?? ev.senderName)")
+                                .font(.caption2.bold())
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(ObsidianTheme.surfaceElevated.opacity(0.95), in: Capsule())
+                                .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: 1))
+                        }
+                    }
+                    .padding(.bottom, 76)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .allowsHitTesting(false)
+                .zIndex(40)
             }
         }
         // Trocar o tema recria as telas, que releem as cores do ObsidianTheme.
@@ -666,6 +706,8 @@ private struct DynamicIslandTicker: View {
     let matches: [Match]
     let accent: Color
     let themeTag: String
+    let streakCount: Int
+    let iceShields: Int
 
     @State private var isPulsing = false
 
@@ -698,6 +740,13 @@ private struct DynamicIslandTicker: View {
             }
 
             Spacer()
+
+            Text("🔥\(streakCount) • 🧊\(iceShields)")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundColor(ObsidianTheme.gold)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(ObsidianTheme.gold.opacity(0.14), in: Capsule())
 
             Text(themeTag)
                 .font(.caption2.weight(.bold))
@@ -1015,6 +1064,7 @@ private struct BolaoMatchesView: View {
                             homeStanding: table.row(for: match.homeTeam),
                             awayStanding: table.row(for: match.awayTeam),
                             savedPrediction: viewModel.predictions[match.id],
+                            isGolden: match.id == viewModel.goldenMatchId,
                             onSave: { h, a in
                                 viewModel.savePrediction(matchId: match.id, homeScore: h, awayScore: a)
                             },
@@ -1023,6 +1073,9 @@ private struct BolaoMatchesView: View {
                             },
                             onCompare: {
                                 compareMatch = match
+                            },
+                            onSendLiveReaction: { emoji in
+                                viewModel.sendLiveReaction(emoji)
                             }
                         )
                     }
@@ -1051,9 +1104,11 @@ private struct MatchBentoCard: View {
     let homeStanding: StandingRow?
     let awayStanding: StandingRow?
     let savedPrediction: Prediction?
+    let isGolden: Bool
     let onSave: (Int, Int) -> Void
     let onToggleJoker: () -> Void
     let onCompare: () -> Void
+    let onSendLiveReaction: (String) -> Void
 
     @State private var draftHome: Int = 0
     @State private var draftAway: Int = 0
@@ -1064,11 +1119,27 @@ private struct MatchBentoCard: View {
         return saved.homeScore == draftHome && saved.awayScore == draftAway
     }
     private var earnedPoints: Int {
-        calculatePredictionPoints(match: match, prediction: savedPrediction)
+        let base = calculatePredictionPoints(match: match, prediction: savedPrediction)
+        let golden = (isGolden && base > 0) ? 5 : 0
+        return base + golden
+    }
+    private var liveThermometerText: String? {
+        computeLiveGoalThermometer(match: match, prediction: savedPrediction)
     }
 
     var body: some View {
         VStack(spacing: 12) {
+            if isGolden {
+                HStack(spacing: 6) {
+                    Text("★ JOGO DE OURO (+5 pts)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(ObsidianTheme.gold, in: Capsule())
+                    Spacer()
+                }
+            }
             HStack {
                 Text(match.league.badgeTag)
                     .font(.caption2.weight(.bold))
@@ -1128,6 +1199,39 @@ private struct MatchBentoCard: View {
                 awayTag: match.awayTeam.shortName,
                 accent: accent
             )
+
+            // Live Goal Thermometer ("Falta 1 Gol!") + Floating Reactions Bar
+            if match.isLiveNow {
+                if let thermo = liveThermometerText {
+                    HStack(spacing: 6) {
+                        Text(thermo)
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(ObsidianTheme.gold)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(ObsidianTheme.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(["⚽", "🔥", "🤡", "📺 VAR"], id: \.self) { emoji in
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onSendLiveReaction(emoji)
+                        } label: {
+                            Text(emoji)
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(ObsidianTheme.textPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(ObsidianTheme.surfaceElevated, in: Capsule())
+                                .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: 1))
+                        }
+                    }
+                    Spacer()
+                }
+            }
 
             // Double-Nested Prediction Stage
             VStack(spacing: 10) {
@@ -1201,7 +1305,10 @@ private struct MatchBentoCard: View {
         }
         .padding(14)
         .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(isGolden ? ObsidianTheme.gold.opacity(0.65) : ObsidianTheme.border, lineWidth: isGolden ? 1.5 : 1)
+        )
         .onAppear {
             if let saved = savedPrediction {
                 draftHome = saved.homeScore
@@ -1758,6 +1865,41 @@ private struct ShopAndChallengesView: View {
                     .overlay(RoundedRectangle(cornerRadius: 22).stroke(ObsidianTheme.border, lineWidth: 1))
                 }
 
+                // Caixa Misteriosa por Mérito (3 cravadas ou 7 dias de streak)
+                HStack(spacing: 12) {
+                    Text("🎁")
+                        .font(.title2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Caixa Misteriosa")
+                            .font(.subheadline.bold())
+                            .foregroundColor(ObsidianTheme.textPrimary)
+                        Text(viewModel.pendingLootBoxes > 0
+                             ? "\(viewModel.pendingLootBoxes) caixa(s) pronta(s) para abrir!"
+                             : "Ganhe 1 caixa a cada 3 cravadas ou 7 dias 🔥")
+                            .font(.caption2)
+                            .foregroundColor(ObsidianTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button {
+                        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                        _ = viewModel.openMysteryLootBox()
+                    } label: {
+                        Text(viewModel.pendingLootBoxes > 0 ? "Abrir (\(viewModel.pendingLootBoxes))" : "Bloqueada")
+                            .font(.caption.bold())
+                            .foregroundColor(viewModel.pendingLootBoxes > 0 ? .black : ObsidianTheme.textSecondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                viewModel.pendingLootBoxes > 0 ? ObsidianTheme.gold : ObsidianTheme.surfaceElevated,
+                                in: Capsule()
+                            )
+                    }
+                    .disabled(viewModel.pendingLootBoxes == 0)
+                }
+                .padding(14)
+                .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(ObsidianTheme.gold.opacity(0.45), lineWidth: 1))
+
                 ForEach(ShopCategory.allCases, id: \.self) { category in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(category.label)
@@ -1765,10 +1907,11 @@ private struct ShopAndChallengesView: View {
                             .foregroundColor(ObsidianTheme.textPrimary)
 
                         ForEach(ShopCatalog.items.filter { $0.category == category }) { item in
-                            let owned = viewModel.shopState.ownedItemIds.contains(item.id)
-                            let equipped = viewModel.shopState.equippedFrameId == item.id ||
+                            let isConsumable = (item.id == "powerup_ice_shield")
+                            let owned = !isConsumable && viewModel.shopState.ownedItemIds.contains(item.id)
+                            let equipped = !isConsumable && (viewModel.shopState.equippedFrameId == item.id ||
                                 viewModel.shopState.equippedTitleId == item.id ||
-                                viewModel.shopState.equippedFlairId == item.id
+                                viewModel.shopState.equippedFlairId == item.id)
 
                             HStack(spacing: 12) {
                                 Text(item.badgeText)
@@ -1789,25 +1932,41 @@ private struct ShopAndChallengesView: View {
 
                                 Spacer()
 
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    if owned {
-                                        viewModel.equipShopItem(item)
-                                    } else {
-                                        viewModel.purchaseShopItem(item)
+                                if item.isLootOnly && !owned {
+                                    Text("Caixa 🔒")
+                                        .font(.caption2.bold())
+                                        .foregroundColor(ObsidianTheme.textSecondary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(ObsidianTheme.surfaceElevated, in: Capsule())
+                                } else {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                        if owned {
+                                            viewModel.equipShopItem(item)
+                                        } else {
+                                            viewModel.purchaseShopItem(item)
+                                        }
+                                    } label: {
+                                        let labelText: String = {
+                                            if isConsumable {
+                                                return "\(item.price) pts (🧊\(viewModel.streakState.iceShields))"
+                                            }
+                                            if equipped { return "Equipado ✓" }
+                                            return owned ? "Equipar" : "\(item.price) pts"
+                                        }()
+                                        Text(labelText)
+                                            .font(.caption.bold())
+                                            .foregroundColor(equipped ? ObsidianTheme.textSecondary : ObsidianTheme.onAccent)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(
+                                                equipped ? ObsidianTheme.surfaceElevated : Color.white,
+                                                in: Capsule()
+                                            )
                                     }
-                                } label: {
-                                    Text(equipped ? "Equipado ✓" : (owned ? "Equipar" : "\(item.price) pts"))
-                                        .font(.caption.bold())
-                                        .foregroundColor(equipped ? ObsidianTheme.textSecondary : ObsidianTheme.onAccent)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            equipped ? ObsidianTheme.surfaceElevated : Color.white,
-                                            in: Capsule()
-                                        )
+                                    .disabled(equipped)
                                 }
-                                .disabled(equipped)
                             }
                             .padding(12)
                             .background(ObsidianTheme.surface, in: RoundedRectangle(cornerRadius: 16))
@@ -2143,6 +2302,18 @@ private struct GroupAndProfileView: View {
                             }
 
                             Spacer()
+
+                            if let delta = viewModel.rankDeltas[friend.id], delta != 0 {
+                                Text(delta > 0 ? "▲+\(delta)" : "▼\(delta)")
+                                    .font(.caption2.bold().monospacedDigit())
+                                    .foregroundColor(delta > 0 ? ObsidianTheme.emerald : ObsidianTheme.crimson)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(
+                                        (delta > 0 ? ObsidianTheme.emerald : ObsidianTheme.crimson).opacity(0.14),
+                                        in: Capsule()
+                                    )
+                            }
 
                             Text("\(viewModel.rankingPoints(for: friend)) pts")
                                 .font(.subheadline.bold().monospacedDigit())
@@ -2708,5 +2879,260 @@ private struct RoundVaultRevealModal: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Mystery Loot Box Modal
+
+private struct MysteryLootModal: View {
+    let reward: LootBoxReward
+    let onDismiss: () -> Void
+    @State private var scale: CGFloat = 0.75
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.78)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(spacing: 16) {
+                Text(reward.unlockedItem != nil ? "✨" : "🎁")
+                    .font(.system(size: 56))
+                    .scaleEffect(scale)
+                    .onAppear {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) {
+                            scale = 1.08
+                        }
+                    }
+
+                Text(reward.title)
+                    .font(.title3.bold())
+                    .foregroundColor(.white)
+
+                Text(reward.description)
+                    .font(.subheadline)
+                    .foregroundColor(ObsidianTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+
+                if let item = reward.unlockedItem {
+                    Text(item.badgeText)
+                        .font(.caption.bold())
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color(argbHex: item.accentHex), in: Capsule())
+                }
+
+                Button(action: onDismiss) {
+                    Text("Sensacional!")
+                        .font(.subheadline.bold())
+                        .foregroundColor(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(ObsidianTheme.gold, in: Capsule())
+                }
+            }
+            .padding(24)
+            .background(Color(rgbHex: 0x14151A), in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(ObsidianTheme.gold.opacity(0.55), lineWidth: 1.5))
+            .padding(.horizontal, 28)
+        }
+    }
+}
+
+// MARK: - Weekly Podium Ceremony Modal (3 Slides + Confetti + 9:16 ShareLink)
+
+private struct WeeklyCeremonyModal: View {
+    let lastWeek: LastWeekResult
+    let currentWeekLabel: String
+    let onDismiss: () -> Void
+
+    @State private var slideIndex = 0
+    @State private var confettiDrop = false
+    @State private var shareImage: UIImage?
+
+    private var champion: WeeklyRankingEntry? { lastWeek.entries.first }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.84)
+                .ignoresSafeArea()
+
+            // Confetti particles
+            GeometryReader { geo in
+                ForEach(0..<14, id: \.self) { i in
+                    Circle()
+                        .fill([ObsidianTheme.gold, ObsidianTheme.emerald, Color(rgbHex: 0x38BDF8), ObsidianTheme.crimson][i % 4])
+                        .frame(width: 8, height: 8)
+                        .position(
+                            x: CGFloat((i * 73 + 29) % max(Int(geo.size.width), 100)),
+                            y: confettiDrop ? geo.size.height + 20 : -20
+                        )
+                        .animation(
+                            .easeIn(duration: Double(2.0 + Double(i % 4) * 0.35)).repeatForever(autoreverses: false),
+                            value: confettiDrop
+                        )
+                }
+            }
+            .allowsHitTesting(false)
+            .onAppear {
+                confettiDrop = true
+                renderShareStoryImage()
+            }
+
+            VStack(spacing: 16) {
+                HStack {
+                    Text("CERIMÔNIA • \(lastWeek.weekLabel)")
+                        .font(.caption2.bold())
+                        .foregroundColor(ObsidianTheme.gold)
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundColor(ObsidianTheme.textSecondary)
+                    }
+                }
+
+                TabView(selection: $slideIndex) {
+                    // Slide 1: Campeão da Semana + 9:16 Share
+                    VStack(spacing: 14) {
+                        Text("🏆 Campeão da Semana")
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+                        if let champ = champion {
+                            UserAvatarView(
+                                name: champ.name,
+                                colorHex: champ.avatarColorHex,
+                                photoPath: nil,
+                                photoBase64: champ.avatarPhotoBase64,
+                                frameId: champ.equippedFrameId,
+                                size: 72
+                            )
+                            Text(champ.name)
+                                .font(.headline)
+                                .foregroundColor(ObsidianTheme.gold)
+                            Text("\(champ.points) pontos • \(champ.exactHits) cravadas")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundColor(ObsidianTheme.textPrimary)
+                        }
+                        if let img = shareImage {
+                            let swiftImg = Image(uiImage: img)
+                            ShareLink(
+                                item: swiftImg,
+                                preview: SharePreview("Campeão \(lastWeek.weekLabel)", image: swiftImg)
+                            ) {
+                                Label("Compartilhar Story 9:16", systemImage: "square.and.arrow.up")
+                                    .font(.caption.bold())
+                                    .foregroundColor(.black)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 9)
+                                    .background(ObsidianTheme.gold, in: Capsule())
+                            }
+                        }
+                    }
+                    .tag(0)
+
+                    // Slide 2: Melhor Cravada & Maior Virada
+                    VStack(spacing: 12) {
+                        Text("⚡ Destaques da Rodada")
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+                        if let bestExact = lastWeek.entries.max(by: { $0.exactHits < $1.exactHits }) {
+                            VStack(spacing: 4) {
+                                Text("🎯 Rei da Cravada")
+                                    .font(.caption.bold())
+                                    .foregroundColor(ObsidianTheme.gold)
+                                Text("\(bestExact.name) — \(bestExact.exactHits) cravada(s)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity)
+                            .background(Color(rgbHex: 0x09090B), in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        if lastWeek.entries.count >= 2 {
+                            let runner = lastWeek.entries[1]
+                            VStack(spacing: 4) {
+                                Text("🚀 Maior Virada / Vice")
+                                    .font(.caption.bold())
+                                    .foregroundColor(ObsidianTheme.emerald)
+                                Text("\(runner.name) — \(runner.points) pts")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity)
+                            .background(Color(rgbHex: 0x09090B), in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                    .tag(1)
+
+                    // Slide 3: Nova semana valendo
+                    VStack(spacing: 12) {
+                        Text("🔥 \(currentWeekLabel) Valendo!")
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+                        Text("O ranking zerou na segunda-feira. Faça seu primeiro palpite e garanta +5 pts bônus de largada!")
+                            .font(.subheadline)
+                            .foregroundColor(ObsidianTheme.textSecondary)
+                            .multilineTextAlignment(.center)
+                        Text("+5 PTS BÔNUS NO 1º PALPITE")
+                            .font(.caption.bold())
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(ObsidianTheme.emerald, in: Capsule())
+                    }
+                    .tag(2)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+                .frame(height: 270)
+
+                Button {
+                    if slideIndex < 2 {
+                        withAnimation { slideIndex += 1 }
+                    } else {
+                        onDismiss()
+                    }
+                } label: {
+                    Text(slideIndex < 2 ? "Próximo" : "Começar Nova Semana")
+                        .font(.subheadline.bold())
+                        .foregroundColor(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color.white, in: Capsule())
+                }
+            }
+            .padding(20)
+            .background(Color(rgbHex: 0x14151A), in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(ObsidianTheme.gold.opacity(0.5), lineWidth: 1.5))
+            .padding(.horizontal, 20)
+        }
+    }
+
+    @MainActor
+    private func renderShareStoryImage() {
+        let card = VStack(spacing: 18) {
+            Text("BOLÃO DOS VÉI")
+                .font(.caption.bold())
+                .foregroundColor(ObsidianTheme.emerald)
+            Text("🏆 CAMPEÃO DA \(lastWeek.weekLabel.uppercased())")
+                .font(.headline.bold())
+                .foregroundColor(ObsidianTheme.gold)
+            if let champ = champion {
+                Text(champ.name)
+                    .font(.title2.bold())
+                    .foregroundColor(.white)
+                Text("\(champ.points) PTS • \(champ.exactHits) CRAVADAS")
+                    .font(.subheadline.bold().monospacedDigit())
+                    .foregroundColor(ObsidianTheme.emerald)
+            }
+        }
+        .frame(width: 360, height: 640)
+        .background(Color(rgbHex: 0x09090B))
+
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 2.0
+        shareImage = renderer.uiImage
     }
 }

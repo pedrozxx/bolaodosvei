@@ -62,11 +62,14 @@ import com.bolaodosvei.app.model.MatchStatus
 import com.bolaodosvei.app.model.ShopCatalog
 import com.bolaodosvei.app.ui.components.BolaoLogoBadge
 import com.bolaodosvei.app.ui.components.ClubThemeBackdrop
+import com.bolaodosvei.app.ui.components.FloatingLiveReactionsOverlay
 import com.bolaodosvei.app.ui.components.GoalAnimationOverlay
 import com.bolaodosvei.app.ui.components.LiveTickerBar
+import com.bolaodosvei.app.ui.components.MysteryLootBoxDialog
 import com.bolaodosvei.app.ui.components.RoundVaultRevealDialog
 import com.bolaodosvei.app.ui.components.SplashIntroOverlay
 import com.bolaodosvei.app.ui.components.UpdateAvailableDialog
+import com.bolaodosvei.app.ui.components.WeeklyCeremonyDialog
 import com.bolaodosvei.app.ui.screens.*
 import com.bolaodosvei.app.ui.theme.*
 import com.bolaodosvei.app.viewmodel.BolaoViewModel
@@ -138,6 +141,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
         val coroutineScope = rememberCoroutineScope()
         var groupSubTab by rememberSaveable { mutableStateOf(GroupSubTab.AMIGOS) }
         var showSettings by rememberSaveable { mutableStateOf(false) }
+        var showLootDialog by rememberSaveable { mutableStateOf(false) }
         // Rolagem de cada aba, para a faixa do clube acompanhar a da aba aberta (o pager guarda a posição de cada uma).
         // Recriada ao voltar de Configurações, que descarta as listas; a sub-aba do Grupo começa do topo.
         val bandScrolls = remember(showSettings) { List(MainTab.entries.size) { ClubBandScroll() } }
@@ -242,7 +246,43 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     }
                                 }
 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        color = activeTheme.cardColor,
+                                        border = BorderStroke(1.dp, activeTheme.borderColor),
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = "🔥${state.streakState.currentStreak} • 🧊${state.streakState.iceShields}",
+                                            color = activeTheme.textPrimaryColor,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    if (state.pendingLootBoxes > 0) {
+                                        Surface(
+                                            color = GoldAccent.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.65f)),
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { showLootDialog = true }
+                                        ) {
+                                            Text(
+                                                text = "🎁 ${state.pendingLootBoxes}",
+                                                color = GoldAccent,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
                                     Surface(
                                         color = activeTheme.cardColor,
                                         border = BorderStroke(1.dp, activeTheme.borderColor),
@@ -254,10 +294,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
                                         shape = CircleShape,
                                         color = activeTheme.cardColor,
@@ -347,7 +386,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             isLoadingPastMatches = state.isLoadingPastMatches,
                             onShowPast = { viewModel.loadPastMatches(fromUser = true) },
                             pendingVaultResults = state.pendingVaultResults,
-                            onOpenVault = { viewModel.openRoundVault() }
+                            onOpenVault = { viewModel.openRoundVault() },
+                            goldenMatchId = state.goldenMatchId,
+                            onSendLiveReaction = { emoji -> viewModel.sendLiveReaction(emoji) }
                         )
                         MainTab.TABELAS -> StandingsScreen(
                             selectedLeague = state.selectedLeague,
@@ -373,7 +414,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                             dailyChallenges = state.dailyChallenges,
                             onClaimChallenge = { challengeId -> viewModel.claimDailyChallenge(challengeId) },
                             onBuyItem = { itemId -> viewModel.buyShopItem(itemId) },
-                            onEquipItem = { itemId -> viewModel.equipShopItem(itemId) }
+                            onEquipItem = { itemId -> viewModel.equipShopItem(itemId) },
+                            pendingLootBoxes = state.pendingLootBoxes,
+                            onOpenLootBox = { showLootDialog = true }
                         )
                         MainTab.PERFIL -> Column(modifier = Modifier.fillMaxSize()) {
                             // OriginKit CircleShape Segmented Switch for GroupSubTab
@@ -431,7 +474,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     onSyncNow = { viewModel.syncRoomNow() },
                                     onRemoveParticipant = { uid, name ->
                                         viewModel.removeParticipantFromRoom(uid, name)
-                                    }
+                                    },
+                                    rankDeltas = state.rankDeltas
                                 )
                                 GroupSubTab.PERFIL -> ProfileAndNotificationsScreen(
                                     user = user,
@@ -546,6 +590,12 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                 }
             }
 
+            // Floating Live Reactions Overlay
+            FloatingLiveReactionsOverlay(
+                reactions = state.liveReactions,
+                onDismiss = { id -> viewModel.dismissLiveReaction(id) }
+            )
+
             // Real-time Goal Animation (triggers automatically when a live goal happens)
             state.activeGoalEvent?.let { goalEvent ->
                 GoalAnimationOverlay(
@@ -575,6 +625,22 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                     currentRank = state.currentUserRank,
                     onConfirmClaim = { viewModel.closeRoundVault(claim = true) },
                     onDismiss = { viewModel.closeRoundVault(claim = false) }
+                )
+            }
+
+            if (showLootDialog) {
+                MysteryLootBoxDialog(
+                    pendingCount = state.pendingLootBoxes,
+                    lastReward = state.lastLootReward,
+                    onOpenBox = { viewModel.openMysteryLootBox() },
+                    onDismiss = { showLootDialog = false }
+                )
+            }
+
+            if (state.showWeeklyCeremony) {
+                WeeklyCeremonyDialog(
+                    lastWeekResult = state.lastWeekResult,
+                    onDismiss = { viewModel.dismissWeeklyCeremony() }
                 )
             }
 

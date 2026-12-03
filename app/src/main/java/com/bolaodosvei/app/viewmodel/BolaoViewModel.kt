@@ -66,7 +66,14 @@ data class BolaoUiState(
     val roomPin: String = "",
     val savedAccounts: List<SavedAccountSummary> = emptyList(),
     val pendingVaultResults: List<VaultMatchResult> = emptyList(),
-    val isVaultOpen: Boolean = false
+    val isVaultOpen: Boolean = false,
+    val streakState: StreakState = StreakState(),
+    val goldenMatchId: String? = null,
+    val rankDeltas: Map<String, Int> = emptyMap(),
+    val liveReactions: List<LiveReactionEvent> = emptyList(),
+    val pendingLootBoxes: Int = 0,
+    val lastLootReward: LootBoxReward? = null,
+    val showWeeklyCeremony: Boolean = false
 ) {
     val userTotalPoints: Int
         get() = userWeeklyPoints
@@ -107,6 +114,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     private var chatFetchStarted = 0
     private var chatFetchApplied = 0
     private val goalEventIdCounter = AtomicLong(System.currentTimeMillis())
+    private val reactionIdCounter = AtomicLong(System.currentTimeMillis())
+    private var previousRanks: Map<String, Int> = emptyMap()
 
     private val scorersByLeague = mapOf(
         League.BRASILEIRAO to listOf("Pedro", "Estêvão", "Luiz Henrique", "Lucas Moura", "Yuri Alberto", "Hulk"),
@@ -134,6 +143,14 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             0 to repository.loadLastWeekResult()
         }
+        val initialStreak = savedUser?.let { repository.loadStreakState(it.id) } ?: StreakState()
+        val initialStats = computeUserStats(initialMatches, preds)
+        val initialLootBoxes = savedUser?.let {
+            repository.syncLootMilestones(it.id, initialStats.exactHits, initialStreak.currentStreak)
+        } ?: 0
+        val initialLastWeek = initialWeeklyPair.second
+        val shouldShowCeremony = initialLastWeek != null && !repository.hasSeenWeeklyCeremony(initialLastWeek.weekLabel)
+        previousRanks = computeRanksMap(initialParticipants, initialMatches)
 
         _uiState.value = BolaoUiState(
             currentUser = savedUser,
@@ -151,12 +168,15 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             chatMessages = initialChat,
             upcomingMatches = initialMatches,
             dailyChallenges = computeDailyChallenges(savedUser?.id, initialMatches, preds),
-            userStats = computeUserStats(initialMatches, preds),
+            userStats = initialStats,
             currentWeekLabel = repository.currentWeekLabel(),
             userWeeklyPoints = initialWeeklyPair.first,
-            lastWeekResult = initialWeeklyPair.second,
+            lastWeekResult = initialLastWeek,
             roomPin = repository.loadRoomPin(),
-            savedAccounts = repository.getSavedAccountSummaries()
+            savedAccounts = repository.getSavedAccountSummaries(),
+            streakState = initialStreak,
+            pendingLootBoxes = initialLootBoxes,
+            showWeeklyCeremony = shouldShowCeremony
         )
 
         MatchSyncWorker.schedulePeriodicSync(application)
@@ -288,18 +308,28 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 loadPastMatches()
+                val goldenId = selectGoldenMatchId(fetchedMatches, todayKey())
                 _uiState.update { state ->
                     val updatedShop = state.currentUser?.let { user ->
-                        repository.creditMatchPoints(user.id, fetchedMatches, state.userPredictions)
+                        repository.creditMatchPoints(user.id, fetchedMatches, state.userPredictions, goldenId)
                     } ?: state.shopState
                     val weeklyPair = state.currentUser?.let { user ->
                         repository.recordWeeklyPointsAndCheckRollover(
                             user,
                             fetchedMatches,
                             state.userPredictions,
-                            state.participants
+                            state.participants,
+                            goldenId
                         )
                     } ?: (0 to repository.loadLastWeekResult())
+                    val stats = computeUserStats(allSchedule, state.userPredictions)
+                    val pendingBoxes = state.currentUser?.let { user ->
+                        repository.syncLootMilestones(user.id, stats.exactHits, state.streakState.currentStreak)
+                    } ?: 0
+                    val deltas = updateRanksAndNotify(state.participants, fetchedMatches)
+                    val lastWeek = weeklyPair.second
+                    val showCeremony = state.showWeeklyCeremony ||
+                        (lastWeek != null && !repository.hasSeenWeeklyCeremony(lastWeek.weekLabel))
                     state.copy(
                         matches = fetchedMatches,
                         upcomingMatches = allSchedule,
@@ -310,10 +340,14 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                         espnOffline = false,
                         shopState = updatedShop,
                         dailyChallenges = computeDailyChallenges(state.currentUser?.id, fetchedMatches, state.userPredictions),
-                        userStats = computeUserStats(allSchedule, state.userPredictions),
+                        userStats = stats,
                         currentWeekLabel = repository.currentWeekLabel(),
                         userWeeklyPoints = weeklyPair.first,
-                        lastWeekResult = weeklyPair.second,
+                        lastWeekResult = lastWeek,
+                        goldenMatchId = goldenId,
+                        pendingLootBoxes = pendingBoxes,
+                        rankDeltas = deltas,
+                        showWeeklyCeremony = showCeremony,
                         pendingVaultResults = computePendingVault(
                             state.currentUser,
                             fetchedMatches,
@@ -554,9 +588,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val ownerId = resolveRoomOwnerId(merged)
                     val withOwner = merged.map { it.copy(isRoomOwner = it.id == ownerId) }
+                    val deltas = updateRanksAndNotify(withOwner, cur.matches)
                     cur.copy(
                         participants = withOwner,
-                        roomSyncStatus = buildRoomStatusText(room, true, withOwner.size)
+                        roomSyncStatus = buildRoomStatusText(room, true, withOwner.size),
+                        rankDeltas = deltas
                     )
                 } else {
                     cur.copy(roomSyncStatus = "Sem conexão com o servidor da sala $room. Tente novamente.")
@@ -710,7 +746,11 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 userWeeklyPoints = 0,
                 savedAccounts = repository.getSavedAccountSummaries(),
                 pendingVaultResults = emptyList(),
-                isVaultOpen = false
+                isVaultOpen = false,
+                streakState = StreakState(),
+                pendingLootBoxes = 0,
+                lastLootReward = null,
+                rankDeltas = emptyMap()
             )
         }
     }
@@ -831,11 +871,91 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         val item = ShopCatalog.findById(itemId) ?: return
         val result = repository.purchaseShopItem(user.id, item)
         result.onSuccess { newShop ->
-            _uiState.update { it.copy(shopState = newShop) }
-            showBanner("Item adquirido: ${item.name}!")
+            if (item.id == "powerup_ice_shield") {
+                val updatedStreak = repository.loadStreakState(user.id)
+                _uiState.update { it.copy(shopState = newShop, streakState = updatedStreak) }
+                showBanner("Escudo de Gelo adicionado! (Total: ${updatedStreak.iceShields})")
+            } else {
+                _uiState.update { it.copy(shopState = newShop) }
+                showBanner("Item adquirido: ${item.name}!")
+            }
         }.onFailure { err ->
             showBanner(err.message ?: "Pontos insuficientes.")
         }
+    }
+
+    fun openMysteryLootBox(): LootBoxReward? {
+        val user = _uiState.value.currentUser ?: return null
+        val reward = repository.consumeMysteryLootBox(user.id) ?: return null
+        val newShop = repository.loadShopState(user.id)
+        val remaining = repository.loadPendingLootBoxes(user.id)
+        _uiState.update {
+            it.copy(
+                shopState = newShop,
+                pendingLootBoxes = remaining,
+                lastLootReward = reward
+            )
+        }
+        return reward
+    }
+
+    fun dismissWeeklyCeremony() {
+        val weekLabel = _uiState.value.lastWeekResult?.weekLabel
+        if (!weekLabel.isNullOrBlank()) {
+            repository.markWeeklyCeremonySeen(weekLabel)
+        }
+        _uiState.update { it.copy(showWeeklyCeremony = false) }
+    }
+
+    fun sendLiveReaction(emoji: String) {
+        val sender = _uiState.value.currentUser?.name ?: "Você"
+        val event = LiveReactionEvent(
+            id = reactionIdCounter.incrementAndGet(),
+            emoji = emoji,
+            senderName = sender
+        )
+        _uiState.update { it.copy(liveReactions = (it.liveReactions + event).takeLast(12)) }
+        viewModelScope.launch {
+            delay(3500L)
+            dismissLiveReaction(event.id)
+        }
+    }
+
+    fun dismissLiveReaction(id: Long) {
+        _uiState.update { state ->
+            state.copy(liveReactions = state.liveReactions.filterNot { it.id == id })
+        }
+    }
+
+    private fun computeRanksMap(participants: List<FriendBolao>, matches: List<Match>): Map<String, Int> {
+        if (participants.isEmpty()) return emptyMap()
+        val sorted = participants.sortedByDescending { person ->
+            if (person.weeklyPoints > 0) person.weeklyPoints
+            else matches.sumOf { m -> calculatePredictionPoints(m, person.predictions[m.id]) }
+        }
+        return sorted.mapIndexed { idx, p -> p.id to (idx + 1) }.toMap()
+    }
+
+    private fun updateRanksAndNotify(participants: List<FriendBolao>, matches: List<Match>): Map<String, Int> {
+        val newRanks = computeRanksMap(participants, matches)
+        if (previousRanks.isEmpty()) {
+            previousRanks = newRanks
+            return emptyMap()
+        }
+        val deltas = newRanks.mapValues { (id, newRank) ->
+            val oldRank = previousRanks[id] ?: newRank
+            oldRank - newRank
+        }
+        val myId = _uiState.value.currentUser?.id
+        if (myId != null) {
+            val myDelta = deltas[myId] ?: 0
+            val myNewRank = newRanks[myId]
+            if (myDelta > 0 && myNewRank != null) {
+                showBanner("🚀 Gol! Você passou e assumiu o #$myNewRank!")
+            }
+        }
+        previousRanks = newRanks
+        return deltas
     }
 
     fun equipShopItem(itemId: String) {
@@ -1122,21 +1242,27 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             put(matchId, Prediction(matchId, clampedHome, clampedAway, finalJoker))
         }
         repository.savePredictions(user.id, updatedPreds)
+        val updatedStreak = repository.recordPredictionStreak(user.id, todayKey(), null)
         _uiState.update { state ->
-            val updatedShop = repository.creditMatchPoints(user.id, state.matches, updatedPreds)
+            val updatedShop = repository.creditMatchPoints(user.id, state.matches, updatedPreds, state.goldenMatchId)
             val weeklyPair = repository.recordWeeklyPointsAndCheckRollover(
                 user,
                 state.matches,
                 updatedPreds,
-                state.participants
+                state.participants,
+                state.goldenMatchId
             )
+            val stats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, updatedPreds)
+            val pendingBoxes = repository.syncLootMilestones(user.id, stats.exactHits, updatedStreak.currentStreak)
             state.copy(
                 userPredictions = updatedPreds,
                 shopState = updatedShop,
                 userWeeklyPoints = weeklyPair.first,
                 lastWeekResult = weeklyPair.second,
                 dailyChallenges = computeDailyChallenges(user.id, state.matches, updatedPreds),
-                userStats = computeUserStats(state.upcomingMatches.ifEmpty { state.matches }, updatedPreds),
+                userStats = stats,
+                streakState = updatedStreak,
+                pendingLootBoxes = pendingBoxes,
                 participants = if (state.roomState.isInRoom && repository.hasSyncServer()) {
                     state.participants.map { p ->
                         if (p.isCurrentUser) p.copy(
