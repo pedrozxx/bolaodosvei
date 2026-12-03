@@ -904,7 +904,8 @@ final class AppRepository {
         let room = roomCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard baseUrl.hasPrefix("http"), !room.isEmpty else { return nil }
 
-        let endpoint = "\(baseUrl)/salas/\(room)/chat\(syncSuffix(for: baseUrl))"
+        // Só as últimas 100, que é o que a tela mostra (mesma query do Android; o server/ a ignora e já guarda só 100).
+        let endpoint = "\(baseUrl)/salas/\(room)/chat\(syncSuffix(for: baseUrl))?orderBy=%22%24key%22&limitToLast=100"
         guard let data = await httpGetData(urlString: endpoint, includeRoomPin: true) else { return nil }
         let trimmed = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty || trimmed == "null" { return [] }

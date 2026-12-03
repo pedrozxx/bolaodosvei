@@ -1368,7 +1368,9 @@ class AppRepository(context: Context) {
         val room = roomCode.trim().uppercase()
         if (!baseUrl.startsWith("http") || room.isEmpty()) return@withContext null
 
-        val endpoint = "$baseUrl/salas/$room/chat${syncSuffix(baseUrl)}"
+        // Só as últimas 100, que é o que a tela mostra. No Firebase, ordenar pela chave não precisa de índice,
+        // e a resposta vem fora de ordem (a ordenação é feita abaixo). O server/ ignora a query e já guarda só 100.
+        val endpoint = "$baseUrl/salas/$room/chat${syncSuffix(baseUrl)}?orderBy=%22%24key%22&limitToLast=100"
         val body = httpGet(endpoint, roomPinHeaders()) ?: return@withContext null
         val trimmed = body.trim()
         if (trimmed == "null" || trimmed.isBlank()) return@withContext emptyList()
