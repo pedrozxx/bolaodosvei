@@ -32,10 +32,10 @@ jobs:
         uses: actions/checkout@v4
 
       # Mesma tabela que o teste do Android roda: as duas pontuações não podem divergir. Sem simulador, segundos.
-      - name: Pontuação igual à do Android (testdata/pontuacao.tsv)
+      - name: Pontuação e Jogo de Ouro iguais aos do Android (testdata/)
         run: |
           xcrun swiftc -parse-as-library -o "$RUNNER_TEMP/pontuacao" ios/BolaoDosVei/Sources/Models.swift ios/Tests/PontuacaoCheck.swift
-          "$RUNNER_TEMP/pontuacao" testdata/pontuacao.tsv
+          "$RUNNER_TEMP/pontuacao" testdata/pontuacao.tsv testdata/jogo-de-ouro.tsv
 
       - name: Install XcodeGen
         run: brew install xcodegen

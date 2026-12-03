@@ -7,12 +7,16 @@ import com.bolaodosvei.app.model.Prediction
 import com.bolaodosvei.app.model.TeamInfo
 import com.bolaodosvei.app.model.calculatePredictionPoints
 import com.bolaodosvei.app.model.creditablePredictionPoints
+import com.bolaodosvei.app.model.selectGoldenMatchId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Roda os casos de testdata/pontuacao.tsv, os mesmos que o iOS roda em ios/Tests/PontuacaoCheck.swift. */
+/**
+ * Roda os casos de testdata/pontuacao.tsv e testdata/jogo-de-ouro.tsv, os mesmos que o iOS roda em
+ * ios/Tests/PontuacaoCheck.swift.
+ */
 class PontuacaoCompartilhadaTest {
 
     private val tab = Char(9)
@@ -20,38 +24,59 @@ class PontuacaoCompartilhadaTest {
     private fun placar(texto: String): Pair<Int, Int> =
         texto.split('x').let { (casa, fora) -> casa.toInt() to fora.toInt() }
 
-    @Test
-    fun `pontuacao bate com a tabela compartilhada com o iOS`() {
-        // O Gradle roda o teste de dentro de app/; a tabela fica na raiz do repositório.
-        val arquivo = File("../testdata/pontuacao.tsv")
+    private fun casos(nome: String, minimo: Int): List<List<String>> {
+        // O Gradle roda o teste de dentro de app/; as tabelas ficam na raiz do repositório.
+        val arquivo = File("../testdata/$nome")
         assertTrue("tabela não encontrada: ${arquivo.absolutePath}", arquivo.exists())
         val casos = arquivo.readLines(Charsets.UTF_8)
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .map { it.split(tab) }
-        assertTrue("tabela com poucos casos: ${casos.size}", casos.size >= 10)
+        assertTrue("$nome com poucos casos: ${casos.size}", casos.size >= minimo)
+        return casos
+    }
 
-        val erros = casos.mapNotNull { colunas ->
+    private fun jogo(id: String, status: MatchStatus, casa: Int = 0, fora: Int = 0, dayOffset: Int = 0) = Match(
+        id = id,
+        league = League.BRASILEIRAO,
+        homeTeam = TeamInfo("Mandante", "MAN", 0xFF000000),
+        awayTeam = TeamInfo("Visitante", "VIS", 0xFFFFFFFF),
+        homeScore = casa,
+        awayScore = fora,
+        status = status,
+        minute = 0,
+        kickoffTime = "16:00",
+        stadium = "",
+        dayOffset = dayOffset
+    )
+
+    @Test
+    fun `pontuacao bate com a tabela compartilhada com o iOS`() {
+        val erros = casos("pontuacao.tsv", minimo = 10).mapNotNull { colunas ->
             assertEquals("colunas no caso: ${colunas.first()}", 7, colunas.size)
             val (caso, status, real, palpite, coringa) = colunas
             val (casa, fora) = placar(real)
-            val jogo = Match(
-                id = "m1",
-                league = League.BRASILEIRAO,
-                homeTeam = TeamInfo("Mandante", "MAN", 0xFF000000),
-                awayTeam = TeamInfo("Visitante", "VIS", 0xFFFFFFFF),
-                homeScore = casa,
-                awayScore = fora,
-                status = MatchStatus.valueOf(status),
-                minute = 0,
-                kickoffTime = "16:00",
-                stadium = ""
-            )
+            val partida = jogo("m1", MatchStatus.valueOf(status), casa, fora)
             val pred = if (palpite == "-") null else placar(palpite).let { (c, f) ->
                 Prediction("m1", c, f, isJoker = coringa == "sim")
             }
-            val obtido = calculatePredictionPoints(jogo, pred) to creditablePredictionPoints(jogo, pred)
+            val obtido = calculatePredictionPoints(partida, pred) to creditablePredictionPoints(partida, pred)
             val esperado = colunas[5].toInt() to colunas[6].toInt()
             if (obtido == esperado) null else "$caso: esperava $esperado (pontos, creditáveis), veio $obtido"
+        }
+        assertTrue(erros.joinToString(separator = " | "), erros.isEmpty())
+    }
+
+    @Test
+    fun `jogo de ouro bate com a tabela compartilhada com o iOS`() {
+        val erros = casos("jogo-de-ouro.tsv", minimo = 5).mapNotNull { colunas ->
+            assertEquals("colunas no caso: ${colunas.first()}", 4, colunas.size)
+            val (caso, dia, lista, esperado) = colunas
+            val jogos = if (lista == "-") emptyList() else lista.split(',').map { item ->
+                val (id, dayOffset, status) = item.split(':')
+                jogo(id, MatchStatus.valueOf(status), dayOffset = dayOffset.toInt())
+            }
+            val obtido = selectGoldenMatchId(jogos, dia) ?: "-"
+            if (obtido == esperado) null else "$caso: esperava $esperado, veio $obtido"
         }
         assertTrue(erros.joinToString(separator = " | "), erros.isEmpty())
     }

@@ -1,0 +1,13 @@
+# Casos do Jogo de Ouro que o Android (PontuacaoCompartilhadaTest.kt) e o iOS (ios/Tests/PontuacaoCheck.swift) rodam.
+# Regra (selectGoldenMatchId): entram os jogos de hoje e os ao vivo/no intervalo, ordenados por id; o escolhido é
+# o índice abs(String.hashCode do dia "yyyyMMdd", Int32 como no Java) % quantidade. Sem jogo hoje, não há Jogo de Ouro.
+# Colunas separadas por TAB: caso, dia, jogos (id:dayOffset:status separados por vírgula; - = nenhum), escolhido (- = nenhum).
+dia com 3 jogos	20261203	401:0:SCHEDULED,402:0:SCHEDULED,403:0:SCHEDULED	401
+a ordem de chegada não muda o sorteio	20261203	403:0:SCHEDULED,401:0:SCHEDULED,402:0:SCHEDULED	401
+dia com 5 jogos	20261207	511:0:SCHEDULED,512:0:SCHEDULED,513:0:FINISHED,514:0:LIVE,515:0:SCHEDULED	513
+dia com 7 jogos	20261210	701:0:SCHEDULED,702:0:SCHEDULED,703:0:SCHEDULED,704:0:SCHEDULED,705:0:SCHEDULED,706:0:SCHEDULED,707:0:SCHEDULED	702
+jogo de ontem ao vivo entra	20261203	501:-1:LIVE,502:0:SCHEDULED,503:0:SCHEDULED	501
+jogo de ontem no intervalo entra	20261203	801:-1:HALFTIME,802:0:FINISHED,803:0:SCHEDULED	801
+jogo de amanhã não entra	20261201	601:1:SCHEDULED,602:0:SCHEDULED,603:0:FINISHED	602
+sem jogo hoje não tem Jogo de Ouro	20261206	901:1:SCHEDULED,902:-1:FINISHED	-
+lista vazia	20261209	-	-
