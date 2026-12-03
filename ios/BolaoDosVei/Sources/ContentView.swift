@@ -2734,7 +2734,7 @@ private struct RoundVaultTriggerCard: View {
             .padding(16)
             .background(
                 LinearGradient(
-                    colors: [Color(rgbHex: 0xF59E0B).opacity(0.14), ObsidianTheme.card],
+                    colors: [Color(rgbHex: 0xF59E0B).opacity(0.14), ObsidianTheme.surface],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
