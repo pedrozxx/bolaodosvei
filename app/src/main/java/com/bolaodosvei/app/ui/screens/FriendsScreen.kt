@@ -1196,14 +1196,14 @@ private fun X1DuelDialog(
     val goldGlowColor = GoldAccent
     val myExactHits = remember(matches, me.predictions) {
         matches.count { m ->
-            val pts = calculatePredictionPoints(m, me.predictions[m.id])
-            pts == 10 || pts == 20
+            val pred = me.predictions[m.id]
+            pointsWithoutJoker(calculatePredictionPoints(m, pred), pred?.isJoker == true) == 10
         }
     }
     val oppExactHits = remember(matches, opponent.predictions) {
         matches.count { m ->
-            val pts = calculatePredictionPoints(m, opponent.predictions[m.id])
-            pts == 10 || pts == 20
+            val pred = opponent.predictions[m.id]
+            pointsWithoutJoker(calculatePredictionPoints(m, pred), pred?.isJoker == true) == 10
         }
     }
     val sharedMatches = remember(matches, me.predictions, opponent.predictions) {

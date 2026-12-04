@@ -1472,7 +1472,7 @@ private struct CompareFriendsSheet: View {
                             }
                         }
                         Spacer()
-                        if pts >= 10 {
+                        if pointsWithoutJoker(points: pts, isJoker: pred?.isJoker == true) == 10 {
                             Text("CRAVOU! +\(pts)")
                                 .font(.caption2.bold())
                                 .foregroundColor(ObsidianTheme.onAccent)
@@ -2794,6 +2794,7 @@ private struct RoundVaultRevealModal: View {
                     VStack(spacing: 8) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if index < revealedCount {
+                                let hit = pointsWithoutJoker(points: item.points, isJoker: item.isJoker)
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("\(item.homeShort) \(item.homeScore) × \(item.awayScore) \(item.awayShort)")
@@ -2804,18 +2805,18 @@ private struct RoundVaultRevealModal: View {
                                             .foregroundColor(ObsidianTheme.textSecondary)
                                     }
                                     Spacer()
-                                    Text(item.points >= 10 ? "🎯 CRAVOU! +\(item.points)" : (item.points >= 7 ? "⚡ SALDO! +\(item.points)" : (item.points > 0 ? "✅ +\(item.points)" : "0 pts")))
+                                    Text(hit == 10 ? "🎯 CRAVOU! +\(item.points)" : (hit == 7 ? "⚡ SALDO! +\(item.points)" : (item.points > 0 ? "✅ +\(item.points)" : "0 pts")))
                                         .font(.caption2.weight(.heavy))
-                                        .foregroundColor(item.points >= 10 ? ObsidianTheme.gold : (item.points > 0 ? Color(rgbHex: 0x22C55E) : ObsidianTheme.textSecondary))
+                                        .foregroundColor(hit == 10 ? ObsidianTheme.gold : (item.points > 0 ? Color(rgbHex: 0x22C55E) : ObsidianTheme.textSecondary))
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 4)
-                                        .background((item.points >= 10 ? Color(rgbHex: 0xF59E0B) : Color(rgbHex: 0x22C55E)).opacity(item.points > 0 ? 0.16 : 0.06), in: Capsule())
+                                        .background((hit == 10 ? Color(rgbHex: 0xF59E0B) : Color(rgbHex: 0x22C55E)).opacity(item.points > 0 ? 0.16 : 0.06), in: Capsule())
                                 }
                                 .padding(12)
                                 .background(Color(rgbHex: 0x09090B), in: RoundedRectangle(cornerRadius: 14))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 14)
-                                        .stroke(item.points >= 10 ? Color(rgbHex: 0xF59E0B).opacity(0.45) : ObsidianTheme.border, lineWidth: 1)
+                                        .stroke(hit == 10 ? Color(rgbHex: 0xF59E0B).opacity(0.45) : ObsidianTheme.border, lineWidth: 1)
                                 )
                                 .transition(.scale(scale: 0.92).combined(with: .opacity))
                             }
@@ -2872,7 +2873,7 @@ private struct RoundVaultRevealModal: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                     revealedCount = idx + 1
                 }
-                if item.points >= 10 {
+                if pointsWithoutJoker(points: item.points, isJoker: item.isJoker) == 10 {
                     UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
                 } else if item.points > 0 {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()

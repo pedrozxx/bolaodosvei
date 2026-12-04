@@ -629,6 +629,11 @@ fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
 fun creditablePredictionPoints(match: Match, prediction: Prediction?): Int =
     if (match.status == MatchStatus.FINISHED) calculatePredictionPoints(match, prediction) else 0
 
+/** O acerto do palpite, sem o coringa: 10 placar exato (cravada), 7 saldo, 5 só o resultado, 0 erro. Só os pontos não
+ * dizem o acerto: o resultado com coringa (5 × 2) também dá 10, e o saldo com coringa dá 14. Recebe os pontos de
+ * calculatePredictionPoints, sem o +5 do Jogo de Ouro: com ele, o placar exato vira 15 e deixa de ser cravada. */
+fun pointsWithoutJoker(points: Int, isJoker: Boolean): Int = if (isJoker) points / 2 else points
+
 data class StreakState(
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,

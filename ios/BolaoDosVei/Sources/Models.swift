@@ -297,6 +297,13 @@ func creditablePredictionPoints(match: Match, prediction: Prediction?) -> Int {
     match.status == .finished ? calculatePredictionPoints(match: match, prediction: prediction) : 0
 }
 
+/// O acerto do palpite, sem o coringa: 10 placar exato (cravada), 7 saldo, 5 só o resultado, 0 erro. Só os pontos não
+/// dizem o acerto: o resultado com coringa (5 × 2) também dá 10, e o saldo com coringa dá 14. Recebe os pontos de
+/// calculatePredictionPoints, sem o +5 do Jogo de Ouro: com ele, o placar exato vira 15 e deixa de ser cravada.
+func pointsWithoutJoker(points: Int, isJoker: Bool) -> Int {
+    isJoker ? points / 2 : points
+}
+
 // MARK: - User, Friends & Stats
 
 /// Palpite fecha no apito inicial: pelo status OU pela hora marcada. Sem a hora, um status velho em

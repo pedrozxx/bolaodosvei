@@ -50,7 +50,7 @@ struct PontuacaoCheck {
 
         var erros: [String] = []
         for c in pontuacao {
-            guard c.count == 7, let status = MatchStatus(rawValue: c[1].lowercased()) else {
+            guard c.count == 8, let status = MatchStatus(rawValue: c[1].lowercased()) else {
                 erros.append("linha mal formada: \(c.first ?? "")")
                 continue
             }
@@ -61,11 +61,13 @@ struct PontuacaoCheck {
                 let (pc, pf) = placar(c[3])
                 palpite = Prediction(matchId: "m1", homeScore: pc, awayScore: pf, isJoker: c[4] == "sim")
             }
-            let obtido = (calculatePredictionPoints(match: partida, prediction: palpite),
-                          creditablePredictionPoints(match: partida, prediction: palpite))
-            let esperado = (Int(c[5])!, Int(c[6])!)
+            let pontos = calculatePredictionPoints(match: partida, prediction: palpite)
+            let obtido = (pontos,
+                          creditablePredictionPoints(match: partida, prediction: palpite),
+                          pointsWithoutJoker(points: pontos, isJoker: palpite?.isJoker == true))
+            let esperado = (Int(c[5])!, Int(c[6])!, Int(c[7])!)
             if obtido != esperado {
-                erros.append("\(c[0]): esperava \(esperado) (pontos, creditáveis), veio \(obtido)")
+                erros.append("\(c[0]): esperava \(esperado) (pontos, creditáveis, acerto), veio \(obtido)")
             }
         }
 

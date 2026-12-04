@@ -338,7 +338,8 @@ final class AppRepository {
             var entries: [WeeklyRankingEntry] = participants.map { friend in
                 let pts = friend.isCurrentUser ? max(friend.weeklyPoints, prevUserTotal) : friend.weeklyPoints
                 let exacts = matches.filter { m in
-                    calculatePredictionPoints(match: m, prediction: friend.predictions[m.id]) >= 10
+                    let pred = friend.predictions[m.id]
+                    return pointsWithoutJoker(points: calculatePredictionPoints(match: m, prediction: pred), isJoker: pred?.isJoker == true) == 10
                 }.count
                 return WeeklyRankingEntry(
                     userId: friend.id,

@@ -777,7 +777,7 @@ private fun MatchPredictionCard(
                         statusColor = if (isJoker) GoldAccent else EmeraldAccent
                         statusBg = (if (isJoker) GoldAccent else EmeraldAccent).copy(alpha = 0.14f)
                     }
-                    basePoints == 10 || basePoints == 20 -> {
+                    pointsWithoutJoker(basePoints, isJoker) == 10 -> {
                         statusText = "+$earnedPoints exato" + if (isJoker) " ★" else ""
                         statusColor = EmeraldAccent
                         statusBg = EmeraldAccent.copy(alpha = 0.16f)
@@ -924,7 +924,7 @@ private fun MatchPredictionCard(
                             friendsWithPrediction.forEach { friend ->
                                 val fp = friend.predictions[match.id]!!
                                 val fPts = calculatePredictionPoints(match, fp)
-                                val isExactHit = fPts == 10 || fPts == 20
+                                val isExactHit = pointsWithoutJoker(fPts, fp.isJoker) == 10
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

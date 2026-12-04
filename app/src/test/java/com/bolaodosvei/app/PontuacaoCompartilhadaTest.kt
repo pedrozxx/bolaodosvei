@@ -8,6 +8,7 @@ import com.bolaodosvei.app.model.StreakState
 import com.bolaodosvei.app.model.TeamInfo
 import com.bolaodosvei.app.model.calculatePredictionPoints
 import com.bolaodosvei.app.model.creditablePredictionPoints
+import com.bolaodosvei.app.model.pointsWithoutJoker
 import com.bolaodosvei.app.model.selectGoldenMatchId
 import com.bolaodosvei.app.model.streakLootBoxes
 import com.bolaodosvei.app.model.updateStreakOnPrediction
@@ -55,16 +56,17 @@ class PontuacaoCompartilhadaTest {
     @Test
     fun `pontuacao bate com a tabela compartilhada com o iOS`() {
         val erros = casos("pontuacao.tsv", minimo = 10).mapNotNull { colunas ->
-            assertEquals("colunas no caso: ${colunas.first()}", 7, colunas.size)
+            assertEquals("colunas no caso: ${colunas.first()}", 8, colunas.size)
             val (caso, status, real, palpite, coringa) = colunas
             val (casa, fora) = placar(real)
             val partida = jogo("m1", MatchStatus.valueOf(status), casa, fora)
             val pred = if (palpite == "-") null else placar(palpite).let { (c, f) ->
                 Prediction("m1", c, f, isJoker = coringa == "sim")
             }
-            val obtido = calculatePredictionPoints(partida, pred) to creditablePredictionPoints(partida, pred)
-            val esperado = colunas[5].toInt() to colunas[6].toInt()
-            if (obtido == esperado) null else "$caso: esperava $esperado (pontos, creditáveis), veio $obtido"
+            val pontos = calculatePredictionPoints(partida, pred)
+            val obtido = Triple(pontos, creditablePredictionPoints(partida, pred), pointsWithoutJoker(pontos, pred?.isJoker == true))
+            val esperado = Triple(colunas[5].toInt(), colunas[6].toInt(), colunas[7].toInt())
+            if (obtido == esperado) null else "$caso: esperava $esperado (pontos, creditáveis, acerto), veio $obtido"
         }
         assertTrue(erros.joinToString(separator = " | "), erros.isEmpty())
     }

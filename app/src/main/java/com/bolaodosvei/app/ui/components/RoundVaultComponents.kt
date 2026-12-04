@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bolaodosvei.app.model.VaultMatchResult
+import com.bolaodosvei.app.model.pointsWithoutJoker
 import com.bolaodosvei.app.ui.theme.EmeraldAccent
 import com.bolaodosvei.app.ui.theme.GoldAccent
 import com.bolaodosvei.app.ui.theme.GoldNeon
@@ -178,7 +179,7 @@ fun RoundVaultRevealDialog(
         items.forEachIndexed { index, result ->
             delay(420L)
             revealedCount = index + 1
-            if (result.points >= 10) {
+            if (pointsWithoutJoker(result.points, result.isJoker) == 10) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             } else if (result.points > 0) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -254,15 +255,15 @@ fun RoundVaultRevealDialog(
                             visible = index < revealedCount,
                             enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.92f, animationSpec = tween(240))
                         ) {
+                            val hit = pointsWithoutJoker(item.points, item.isJoker)
                             val stampText = when {
-                                item.points >= 20 -> "🎯 CRAVOU! +${item.points}"
-                                item.points >= 10 -> "🎯 CRAVOU! +${item.points}"
-                                item.points >= 7 -> "⚡ SALDO! +${item.points}"
+                                hit == 10 -> "🎯 CRAVOU! +${item.points}"
+                                hit == 7 -> "⚡ SALDO! +${item.points}"
                                 item.points > 0 -> "✅ ACERTOU +${item.points}"
                                 else -> "0 pts"
                             }
                             val stampColor = when {
-                                item.points >= 10 -> GoldNeon
+                                hit == 10 -> GoldNeon
                                 item.points > 0 -> Color(0xFF22C55E)
                                 else -> Color(0xFF71717A)
                             }
@@ -271,7 +272,7 @@ fun RoundVaultRevealDialog(
                                 color = Color(0xFF09090B),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (item.points >= 10) GoldNeon.copy(alpha = 0.45f) else Color(0xFF27272A)
+                                    if (hit == 10) GoldNeon.copy(alpha = 0.45f) else Color(0xFF27272A)
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
