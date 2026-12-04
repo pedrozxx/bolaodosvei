@@ -1242,6 +1242,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             put(matchId, Prediction(matchId, clampedHome, clampedAway, finalJoker))
         }
         repository.savePredictions(user.id, updatedPreds)
+        // A Cerimônia promete +5 pts no 1º palpite da semana, no saldo da loja (o creditMatchPoints abaixo relê o saldo).
+        val startBonus = repository.creditWeeklyStartBonus(user.id) != null
         // Dias com jogo dos últimos 7 dias (os encerrados, cada um no dia em que começou), para a sequência saber se
         // algum ficou sem palpite. ponytail: sem os anteriores carregados (ESPN fora, ou ainda chegando na abertura)
         // e antes da janela de 7 dias, o dia não é julgado e a sequência segue; julgar quando eles chegarem, se pesar.
@@ -1282,8 +1284,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         showBanner(
-            if (finalJoker) "Palpite Coringa 2x salvo: $clampedHome x $clampedAway"
-            else "Palpite salvo: $clampedHome x $clampedAway"
+            (if (finalJoker) "Palpite Coringa 2x salvo: $clampedHome x $clampedAway"
+            else "Palpite salvo: $clampedHome x $clampedAway") + if (startBonus) " • +5 pts de largada na loja" else ""
         )
 
         viewModelScope.launch {

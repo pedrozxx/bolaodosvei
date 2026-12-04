@@ -533,6 +533,11 @@ final class BolaoViewModel: ObservableObject {
         )
         predictions = updated
         repository.savePredictions(userId: user.id, predictions: updated)
+        // A Cerimônia promete +5 pts no 1º palpite da semana, no saldo da loja.
+        if let shop = repository.creditWeeklyStartBonus(userId: user.id) {
+            shopState = shop
+            showBanner("Palpite salvo • +5 pts de largada na loja")
+        }
 
         // Sequência 🔥 (gasta Escudo de Gelo 🧊 por dia com jogo que ficou sem palpite). Dias com jogo dos últimos
         // 7 dias: os encerrados, cada um no dia em que começou. ponytail: sem os anteriores carregados (ESPN fora, ou

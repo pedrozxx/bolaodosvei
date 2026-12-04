@@ -828,6 +828,16 @@ final class AppRepository {
         return writeStoredShopData(userId: userId, data: shopData)
     }
 
+    /// Os +5 pts de largada do 1º palpite da semana. Devolve o saldo novo, ou nil se a semana já foi paga.
+    func creditWeeklyStartBonus(userId: String) -> UserShopState? {
+        var current = readStoredShopData(userId: userId)
+        guard let credited = withWeeklyStartBonus(credited: current.creditedMatchPoints, weekId: currentIsoWeekId()) else {
+            return nil
+        }
+        current.creditedMatchPoints = credited
+        return writeStoredShopData(userId: userId, data: current)
+    }
+
     func hasSentChatToday(userId: String) -> Bool {
         defaults.bool(forKey: "chat_sent_\(userId)_\(todayKey())")
     }

@@ -452,7 +452,7 @@ fun WeeklyCeremonyDialog(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "O placar foi zerado e a disputa recomeçou. Garanta +5 pts bônus no seu 1º palpite da semana!",
+                            text = "O placar foi zerado e a disputa recomeçou. Seu 1º palpite da semana vale +5 pts na loja!",
                             color = Color(0xFFA0A6B2),
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center

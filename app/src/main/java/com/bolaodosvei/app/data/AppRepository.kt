@@ -1275,6 +1275,13 @@ class AppRepository(context: Context) {
         return writeStoredShopData(userId, current.copy(creditedMatchPoints = updatedCredited))
     }
 
+    /** Os +5 pts de largada do 1º palpite da semana. Devolve o saldo novo, ou null se a semana já foi paga. */
+    fun creditWeeklyStartBonus(userId: String): UserShopState? {
+        val current = readStoredShopData(userId)
+        val credited = withWeeklyStartBonus(current.creditedMatchPoints, currentIsoWeekId()) ?: return null
+        return writeStoredShopData(userId, current.copy(creditedMatchPoints = credited))
+    }
+
     // --- Daily Challenges & Chat Activity Persistence ---
 
     private fun todayDateKey(): String =

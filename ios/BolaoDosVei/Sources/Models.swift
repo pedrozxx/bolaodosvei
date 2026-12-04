@@ -805,6 +805,16 @@ func streakLootBoxes(mark: Int, currentStreak: Int) -> (boxes: Int, mark: Int) {
     (max(0, currentStreak / 7 - mark), currentStreak / 7)
 }
 
+/// Os +5 pts de largada que a Cerimônia promete no 1º palpite da semana, no saldo da loja. A chave é a semana: o segundo
+/// palpite da mesma semana não paga de novo. Devolve nil quando a semana já foi paga. Igual ao Android.
+func withWeeklyStartBonus(credited: [String: Int], weekId: String) -> [String: Int]? {
+    let key = "largada_\(weekId)"
+    guard credited[key] == nil else { return nil }
+    var updated = credited
+    updated[key] = 5
+    return updated
+}
+
 /// Mesma regra do Android (selectGoldenMatchId em Models.kt), para os dois apps darem o mesmo Jogo de Ouro:
 /// jogos de hoje ou ao vivo, ordenados por id, e o String.hashCode do Java (Int32, estourando) da data.
 /// Sem jogo hoje, não há Jogo de Ouro. Os casos ficam em testdata/jogo-de-ouro.tsv.

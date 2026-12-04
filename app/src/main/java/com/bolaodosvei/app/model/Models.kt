@@ -673,6 +673,15 @@ fun updateStreakOnPrediction(
 fun streakLootBoxes(mark: Int, currentStreak: Int): Pair<Int, Int> =
     (currentStreak / 7 - mark).coerceAtLeast(0) to currentStreak / 7
 
+/**
+ * Os +5 pts de largada que a Cerimônia promete no 1º palpite da semana, no saldo da loja. A chave é a semana: o segundo
+ * palpite da mesma semana não paga de novo. Devolve null quando a semana já foi paga.
+ */
+fun withWeeklyStartBonus(credited: Map<String, Int>, weekId: String): Map<String, Int>? {
+    val key = "largada_$weekId"
+    return if (key in credited) null else credited + (key to 5)
+}
+
 fun selectGoldenMatchId(matches: List<Match>, todayKey: String): String? {
     val candidates = matches
         .filter { it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME }

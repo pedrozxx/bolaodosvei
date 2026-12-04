@@ -118,6 +118,13 @@ struct PontuacaoCheck {
             }
         }
 
+        // Largada da semana (+5 pts na loja no 1º palpite): os mesmos casos do WeeklyStartBonusTest.kt do Android.
+        if withWeeklyStartBonus(credited: ["401": 10], weekId: "2026-W49") != ["401": 10, "largada_2026-W49": 5]
+            || withWeeklyStartBonus(credited: ["401": 10, "largada_2026-W49": 5], weekId: "2026-W49") != nil
+            || withWeeklyStartBonus(credited: ["largada_2026-W49": 5], weekId: "2026-W50")?["largada_2026-W50"] != 5 {
+            erros.append("largada da semana: não paga os +5 uma vez por semana")
+        }
+
         if erros.isEmpty {
             print("pontuação: \(pontuacao.count) casos, Jogo de Ouro: \(ouro.count) e sequência: \(sequencia.count), iguais aos do Android")
         } else {
