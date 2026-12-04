@@ -610,6 +610,9 @@ fun pastPredictionHistory(past: List<Match>, predictions: Map<String, Prediction
     past.filter { predictions.containsKey(it.id) }
         .sortedWith(compareByDescending<Match> { it.dayOffset }.thenByDescending { it.kickoffTime })
 
+/** Quanto tempo o aviso fica na tela: 4 s, ou o tempo de ler os longos (1 s para notar + 60 ms por letra). */
+fun bannerDurationMillis(text: String): Int = maxOf(4000, 1000 + 60 * text.length)
+
 fun calculatePredictionPoints(match: Match, prediction: Prediction?): Int {
     if (prediction == null || match.status == MatchStatus.SCHEDULED) return 0
     val base = if (prediction.homeScore == match.homeScore && prediction.awayScore == match.awayScore) {

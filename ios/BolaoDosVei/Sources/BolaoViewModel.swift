@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import UserNotifications
 
 @MainActor
@@ -237,9 +238,11 @@ final class BolaoViewModel: ObservableObject {
 
     func showBanner(_ text: String) {
         bannerMessage = text
+        // Sem isto o VoiceOver não lia o aviso: ele aparece por cima da tela, longe do foco
+        UIAccessibility.post(notification: .announcement, argument: text)
         bannerDismissTask?.cancel()
         bannerDismissTask = Task {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(bannerDurationSeconds(text) * 1_000_000_000))
             if !Task.isCancelled {
                 bannerMessage = nil
             }

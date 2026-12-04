@@ -710,6 +710,7 @@ private struct DynamicIslandTicker: View {
     let iceShields: Int
 
     @State private var isPulsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var liveMatches: [Match] {
         matches.filter { $0.isLiveNow }
@@ -761,10 +762,11 @@ private struct DynamicIslandTicker: View {
         .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: 1))
         .onAppear { updatePulseState() }
         .onChange(of: liveMatches.count) { _ in updatePulseState() }
+        .onChange(of: reduceMotion) { _ in updatePulseState() }
     }
 
     private func updatePulseState() {
-        if liveMatches.isEmpty {
+        if liveMatches.isEmpty || reduceMotion {
             withAnimation(.none) {
                 isPulsing = false
             }
@@ -2757,6 +2759,7 @@ private struct RoundVaultRevealModal: View {
     let onDismiss: () -> Void
 
     @State private var revealedCount: Int = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var allRevealed: Bool { revealedCount >= items.count }
     private var revealedPoints: Int {
@@ -2869,7 +2872,7 @@ private struct RoundVaultRevealModal: View {
             revealedCount = 0
             for (idx, item) in items.enumerated() {
                 try? await Task.sleep(nanoseconds: 420_000_000)
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8)) {
                     revealedCount = idx + 1
                 }
                 if item.points >= 10 {
@@ -2888,6 +2891,7 @@ private struct MysteryLootModal: View {
     let reward: LootBoxReward
     let onDismiss: () -> Void
     @State private var scale: CGFloat = 0.75
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -2900,7 +2904,7 @@ private struct MysteryLootModal: View {
                     .font(.system(size: 56))
                     .scaleEffect(scale)
                     .onAppear {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.6)) {
                             scale = 1.08
                         }
                     }
@@ -2949,6 +2953,7 @@ private struct WeeklyCeremonyModal: View {
 
     @State private var slideIndex = 0
     @State private var confettiDrop = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shareImage: UIImage?
 
     private var champion: WeeklyRankingEntry? { lastWeek.entries.first }
@@ -2975,8 +2980,9 @@ private struct WeeklyCeremonyModal: View {
                 }
             }
             .allowsHitTesting(false)
+            .opacity(reduceMotion ? 0 : 1)
             .onAppear {
-                confettiDrop = true
+                confettiDrop = !reduceMotion
                 renderShareStoryImage()
             }
 

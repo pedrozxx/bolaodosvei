@@ -264,6 +264,9 @@ func pastPredictionHistory(_ past: [Match], predictions: [String: Prediction]) -
         .sorted { ($0.dayOffset, $0.kickoffTime) > ($1.dayOffset, $1.kickoffTime) }
 }
 
+/// Quanto tempo o aviso fica na tela, igual ao Android (bannerDurationMillis): 4 s, ou 1 s + 60 ms por letra.
+func bannerDurationSeconds(_ text: String) -> Double { max(4, 1 + 0.06 * Double(text.utf16.count)) }
+
 /// Exact parity with Android `calculatePredictionPoints`:
 /// - 10 pts: exact scoreline
 /// - 7 pts: correct outcome + exact goal difference

@@ -2,6 +2,8 @@ package com.bolaodosvei.app.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
+import android.view.accessibility.AccessibilityManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bolaodosvei.app.BuildConfig
@@ -1399,10 +1401,20 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(inAppBanner = null) }
     }
 
+    // O aviso anterior sai junto com o timer dele: senão, o mesmo aviso repetido sumia no prazo do primeiro
+    private var bannerJob: Job? = null
+
     private fun showBanner(message: String) {
         _uiState.update { it.copy(inAppBanner = message) }
-        viewModelScope.launch {
-            delay(4000L)
+        bannerJob?.cancel()
+        bannerJob = viewModelScope.launch {
+            // O tempo de ler; no Android 10+, mais ainda se a pessoa pediu em Acessibilidade > "Tempo para agir"
+            val leitura = bannerDurationMillis(message)
+            val espera = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                getApplication<Application>().getSystemService(AccessibilityManager::class.java)
+                    ?.getRecommendedTimeoutMillis(leitura, AccessibilityManager.FLAG_CONTENT_TEXT) ?: leitura
+            } else leitura
+            delay(espera.toLong())
             _uiState.update { if (it.inAppBanner == message) it.copy(inAppBanner = null) else it }
         }
     }

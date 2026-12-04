@@ -40,6 +40,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.bolaodosvei.app.model.LastWeekResult
+import kotlinx.coroutines.delay
 import com.bolaodosvei.app.model.LiveReactionEvent
 import com.bolaodosvei.app.model.LootBoxReward
 import com.bolaodosvei.app.ui.theme.EmeraldAccent
@@ -80,12 +81,19 @@ private fun FloatingReactionBubble(
     onFinished: () -> Unit
 ) {
     val progress = remember(event.id) { Animatable(0f) }
+    val reduceMotion = rememberReduceMotion()
 
     LaunchedEffect(event.id) {
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
-        )
+        // Com "Remover animações" o tween acaba no 1º quadro, já transparente, e a bolha nunca aparecia:
+        // ela fica parada o mesmo tempo
+        if (reduceMotion) {
+            delay(2200)
+        } else {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
+            )
+        }
         onFinished()
     }
 
