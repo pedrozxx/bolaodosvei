@@ -1,5 +1,6 @@
 ﻿package com.bolaodosvei.app.ui.screens
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.AnimatedContent
@@ -38,8 +39,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -147,7 +150,7 @@ fun MatchesAndPredictionsScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(CircleShape)
-                                        .clickable {
+                                        .selectable(selected = selected, role = Role.Tab) {
                                             selectedDayFilter = dayFilter
                                             if (dayFilter == MatchDayFilter.PAST) onShowPast()
                                         }
@@ -363,7 +366,7 @@ private fun LeagueCountPill(
         border = BorderStroke(1.dp, if (selected) pillBg else activeTheme.borderColor),
         modifier = Modifier
             .clip(CircleShape)
-            .clickable { onClick() }
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
@@ -631,7 +634,12 @@ private fun MatchPredictionCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf("⚽", "🔥", "🤡", "📺 VAR").forEach { emoji ->
+                    listOf(
+                        "⚽" to "Reagir: gol",
+                        "🔥" to "Reagir: fogo",
+                        "🤡" to "Reagir: palhaçada",
+                        "📺 VAR" to "Reagir: pede o VAR"
+                    ).forEach { (emoji, description) ->
                         Surface(
                             shape = CircleShape,
                             color = activeTheme.surfaceColor,
@@ -639,7 +647,8 @@ private fun MatchPredictionCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(CircleShape)
-                                .clickable {
+                                .semantics { contentDescription = description }
+                                .clickable(role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSendLiveReaction(emoji)
                                 }
@@ -648,7 +657,7 @@ private fun MatchPredictionCard(
                                 text = emoji,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 6.dp)
+                                modifier = Modifier.padding(vertical = 6.dp).clearAndSetSemantics { }
                             )
                         }
                     }
@@ -1054,7 +1063,7 @@ private fun KineticScoreStepper(
             IconButton(
                 onClick = onDecrement,
                 enabled = enabled,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(30.dp).semantics { stateDescription = "$value" }
             ) {
                 Icon(
                     imageVector = Icons.Default.Remove,
@@ -1086,7 +1095,7 @@ private fun KineticScoreStepper(
             IconButton(
                 onClick = onIncrement,
                 enabled = enabled,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(30.dp).semantics { stateDescription = "$value" }
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,

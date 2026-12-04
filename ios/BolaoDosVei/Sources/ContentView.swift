@@ -742,6 +742,7 @@ private struct DynamicIslandTicker: View {
             Spacer()
 
             Text("🔥\(streakCount) • 🧊\(iceShields)")
+                .accessibilityLabel("Sequência de \(streakCount) \(streakCount == 1 ? "dia" : "dias"), \(iceShields) \(iceShields == 1 ? "escudo de gelo" : "escudos de gelo")")
                 .font(.caption2.weight(.bold).monospacedDigit())
                 .foregroundColor(ObsidianTheme.gold)
                 .padding(.horizontal, 7)
@@ -807,6 +808,7 @@ private struct FloatingPillDock: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(6)
@@ -1215,7 +1217,7 @@ private struct MatchBentoCard: View {
                 }
 
                 HStack(spacing: 8) {
-                    ForEach(["⚽", "🔥", "🤡", "📺 VAR"], id: \.self) { emoji in
+                    ForEach([("⚽", "gol"), ("🔥", "fogo"), ("🤡", "palhaçada"), ("📺 VAR", "pede o VAR")], id: \.0) { emoji, meaning in
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             onSendLiveReaction(emoji)
@@ -1227,7 +1229,10 @@ private struct MatchBentoCard: View {
                                 .padding(.vertical, 5)
                                 .background(ObsidianTheme.surfaceElevated, in: Capsule())
                                 .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: 1))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Reagir: \(meaning)")
                     }
                     Spacer()
                 }
@@ -1236,11 +1241,11 @@ private struct MatchBentoCard: View {
             // Double-Nested Prediction Stage
             VStack(spacing: 10) {
                 HStack(spacing: 16) {
-                    ScoreStepper(value: $draftHome, disabled: isLocked)
+                    ScoreStepper(value: $draftHome, team: match.homeTeam.shortName, disabled: isLocked)
                     Text("x")
                         .font(.subheadline.bold())
                         .foregroundColor(ObsidianTheme.textSecondary)
-                    ScoreStepper(value: $draftAway, disabled: isLocked)
+                    ScoreStepper(value: $draftAway, team: match.awayTeam.shortName, disabled: isLocked)
                 }
 
                 HStack(spacing: 8) {
@@ -1268,6 +1273,8 @@ private struct MatchBentoCard: View {
                                 )
                                 .overlay(Capsule().stroke(ObsidianTheme.gold.opacity(0.5), lineWidth: 1))
                         }
+                        .accessibilityLabel("Coringa 2x")
+                        .accessibilityValue((savedPrediction?.isJoker ?? false) ? "ativado" : "desativado")
 
                         Button {
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -1392,10 +1399,12 @@ private struct TeamColumn: View {
 
 private struct ScoreStepper: View {
     @Binding var value: Int
+    let team: String
     let disabled: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        // Espaço 0: o toque de 44 pt já deixa 8 pt entre o círculo de 28 e o número, como antes
+        HStack(spacing: 0) {
             Button {
                 if value > 0 {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1407,7 +1416,11 @@ private struct ScoreStepper: View {
                     .foregroundColor(disabled ? ObsidianTheme.textSecondary : ObsidianTheme.textPrimary)
                     .frame(width: 28, height: 28)
                     .background(ObsidianTheme.surface, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Diminuir \(team)")
+            .accessibilityValue("\(value)")
             .disabled(disabled)
 
             Text("\(value)")
@@ -1426,7 +1439,11 @@ private struct ScoreStepper: View {
                     .foregroundColor(disabled ? ObsidianTheme.textSecondary : ObsidianTheme.textPrimary)
                     .frame(width: 28, height: 28)
                     .background(ObsidianTheme.surface, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Aumentar \(team)")
+            .accessibilityValue("\(value)")
             .disabled(disabled)
         }
     }
@@ -1955,7 +1972,9 @@ private struct ShopAndChallengesView: View {
                                             if equipped { return "Equipado ✓" }
                                             return owned ? "Equipar" : "\(item.price) pts"
                                         }()
+                                        let shields = viewModel.streakState.iceShields
                                         Text(labelText)
+                                            .accessibilityLabel(isConsumable ? "\(item.price) pts. Você tem \(shields) \(shields == 1 ? "escudo" : "escudos")" : labelText)
                                             .font(.caption.bold())
                                             .foregroundColor(equipped ? ObsidianTheme.textSecondary : ObsidianTheme.onAccent)
                                             .padding(.horizontal, 12)
@@ -2457,6 +2476,7 @@ private struct LeagueChip: View {
                 .background(isSelected ? accent : ObsidianTheme.surface, in: Capsule())
                 .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: isSelected ? 0 : 1))
         }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

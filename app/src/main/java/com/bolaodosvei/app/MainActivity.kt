@@ -7,6 +7,8 @@ import com.bolaodosvei.app.ui.components.TeamCrest
 import com.bolaodosvei.app.ui.components.ClubBand
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -250,13 +252,19 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    val streak = state.streakState.currentStreak
+                                    val shields = state.streakState.iceShields
                                     Surface(
                                         color = activeTheme.cardColor,
                                         border = BorderStroke(1.dp, activeTheme.borderColor),
-                                        shape = CircleShape
+                                        shape = CircleShape,
+                                        modifier = Modifier.clearAndSetSemantics {
+                                            contentDescription = "Sequência de $streak ${if (streak == 1) "dia" else "dias"}, " +
+                                                "$shields ${if (shields == 1) "escudo de gelo" else "escudos de gelo"}"
+                                        }
                                     ) {
                                         Text(
-                                            text = "🔥${state.streakState.currentStreak} • 🧊${state.streakState.iceShields}",
+                                            text = "🔥$streak • 🧊$shields",
                                             color = activeTheme.textPrimaryColor,
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 10.sp,
@@ -271,7 +279,8 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                             shape = CircleShape,
                                             modifier = Modifier
                                                 .clip(CircleShape)
-                                                .clickable { showLootDialog = true }
+                                                .semantics { contentDescription = "Caixa misteriosa: ${state.pendingLootBoxes} para abrir" }
+                                                .clickable(role = Role.Button) { showLootDialog = true }
                                         ) {
                                             Text(
                                                 text = "🎁 ${state.pendingLootBoxes}",
@@ -279,7 +288,9 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                                modifier = Modifier
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                    .clearAndSetSemantics { }
                                             )
                                         }
                                     }
@@ -444,7 +455,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clip(CircleShape)
-                                                .clickable { groupSubTab = subTab }
+                                                .selectable(selected = selected, role = Role.Tab) { groupSubTab = subTab }
                                         ) {
                                             Text(
                                                 text = subTab.label,
@@ -564,6 +575,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                                     .offset(x = 2.dp, y = (-2).dp)
                                                     .clip(CircleShape)
                                                     .background(Color(0xFFF59E0B))
+                                                    .semantics { contentDescription = "palpites pendentes" }
                                             )
                                         }
                                     }
