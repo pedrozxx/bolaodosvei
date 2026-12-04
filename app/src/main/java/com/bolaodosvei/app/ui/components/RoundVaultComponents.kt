@@ -264,7 +264,7 @@ fun RoundVaultRevealDialog(
                             val stampColor = when {
                                 item.points >= 10 -> GoldNeon
                                 item.points > 0 -> Color(0xFF22C55E)
-                                else -> Color(0xFF71717A)
+                                else -> Color(0xFFA1A1AA) // o #71717A dava 4,1:1 no fundo #09090B
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),

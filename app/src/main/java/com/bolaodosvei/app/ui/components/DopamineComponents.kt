@@ -42,8 +42,8 @@ import androidx.core.content.FileProvider
 import com.bolaodosvei.app.model.LastWeekResult
 import com.bolaodosvei.app.model.LiveReactionEvent
 import com.bolaodosvei.app.model.LootBoxReward
-import com.bolaodosvei.app.ui.theme.EmeraldAccent
-import com.bolaodosvei.app.ui.theme.GoldAccent
+import com.bolaodosvei.app.ui.theme.EmeraldNeon
+import com.bolaodosvei.app.ui.theme.GoldNeon
 import java.io.File
 import java.io.FileOutputStream
 
@@ -146,7 +146,7 @@ fun MysteryLootBoxDialog(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF14161B),
-            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f)),
+            border = BorderStroke(1.dp, GoldNeon.copy(alpha = 0.45f)),
             shadowElevation = 24.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -158,12 +158,12 @@ fun MysteryLootBoxDialog(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = GoldAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f))
+                    color = GoldNeon.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, GoldNeon.copy(alpha = 0.45f))
                 ) {
                     Text(
                         text = if (openedReward == null) "CAIXA MISTERIOSA • $pendingCount DISPONÍVEL" else "RECOMPENSA DESBLOQUEADA",
-                        color = GoldAccent,
+                        color = GoldNeon,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -242,12 +242,12 @@ fun MysteryLootBoxDialog(
                         if (reward.bonusPoints > 0) {
                             Surface(
                                 shape = CircleShape,
-                                color = EmeraldAccent.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.5f))
+                                color = EmeraldNeon.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, EmeraldNeon.copy(alpha = 0.5f))
                             ) {
                                 Text(
                                     text = "+${reward.bonusPoints} pts",
-                                    color = EmeraldAccent,
+                                    color = EmeraldNeon,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -258,12 +258,12 @@ fun MysteryLootBoxDialog(
                         reward.unlockedItem?.let { item ->
                             Surface(
                                 shape = CircleShape,
-                                color = GoldAccent.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.6f))
+                                color = GoldNeon.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, GoldNeon.copy(alpha = 0.6f))
                             ) {
                                 Text(
                                     text = item.name,
-                                    color = GoldAccent,
+                                    color = GoldNeon,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -321,7 +321,7 @@ fun WeeklyCeremonyDialog(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF14161B),
-            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f)),
+            border = BorderStroke(1.dp, GoldNeon.copy(alpha = 0.45f)),
             shadowElevation = 24.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -333,12 +333,12 @@ fun WeeklyCeremonyDialog(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = GoldAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f))
+                    color = GoldNeon.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, GoldNeon.copy(alpha = 0.45f))
                 ) {
                     Text(
                         text = "CERIMÔNIA DE PÓDIO • ${lastWeekResult.weekLabel.uppercase()}",
-                        color = GoldAccent,
+                        color = GoldNeon,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -376,7 +376,7 @@ fun WeeklyCeremonyDialog(
                             )
                             Text(
                                 text = "${champion.points} pts • ${champion.exactHits} cravadas",
-                                color = EmeraldAccent,
+                                color = EmeraldNeon,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -385,20 +385,20 @@ fun WeeklyCeremonyDialog(
                         Spacer(modifier = Modifier.height(14.dp))
                         OutlinedButton(
                             onClick = { shareCeremonyStoryBitmap(context, lastWeekResult) },
-                            border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.65f)),
+                            border = BorderStroke(1.dp, EmeraldNeon.copy(alpha = 0.65f)),
                             shape = CircleShape,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = null,
-                                tint = EmeraldAccent,
+                                tint = EmeraldNeon,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Compartilhar no WhatsApp",
-                                color = EmeraldAccent,
+                                color = EmeraldNeon,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -427,13 +427,13 @@ fun WeeklyCeremonyDialog(
                             ) {
                                 Text(
                                     text = "Melhor Cravada: ${bestExact?.name ?: "-"} (${bestExact?.exactHits ?: 0} exatos)",
-                                    color = GoldAccent,
+                                    color = GoldNeon,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "Maior Virada / Vice: ${runnerUp?.name ?: "-"} (${runnerUp?.points ?: 0} pts)",
-                                    color = EmeraldAccent,
+                                    color = EmeraldNeon,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -469,7 +469,7 @@ fun WeeklyCeremonyDialog(
                             modifier = Modifier
                                 .size(if (i == slideIndex) 16.dp else 6.dp, 6.dp)
                                 .clip(CircleShape)
-                                .background(if (i == slideIndex) GoldAccent else Color(0xFF3F3F46))
+                                .background(if (i == slideIndex) GoldNeon else Color(0xFF3F3F46))
                         )
                     }
                 }

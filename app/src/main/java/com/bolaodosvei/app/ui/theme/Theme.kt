@@ -45,6 +45,16 @@ val GoldAccent: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalBolaoTheme.current.isLightTheme) Color(0xFF92400E) else GoldNeon
 val LiveRed = Color(0xFFFF3D57)
+
+/**
+ * Vermelho como TEXTO no card do tema (o "LIVE" sobre a tinta de 16% dele mesmo, o ▼ do ranking). O LiveRed dá
+ * 2,8 a 3,5:1 nos temas claros e 4,0 a 4,5:1 nos escuros, por causa da tinta. Valem os do iOS (crimson): pior caso
+ * 5,25:1 nos claros e 4,96:1 nos escuros, conferido pelo ClubColorContractTest.
+ */
+fun liveRedTextHex(isLightTheme: Boolean): Long = if (isLightTheme) 0xFFB91C1CL else 0xFFF87171L
+
+/** Laranja da sequência 🔥 como texto na superfície: o #F97316 dá 2,4 a 2,6:1 nos claros; o #9A3412, 6,26:1. */
+fun streakOrangeHex(isLightTheme: Boolean): Long = if (isLightTheme) 0xFF9A3412L else 0xFFF97316L
 val TextPrimary = Color(0xFFF5F7FA)
 val TextSecondary = Color(0xFF98A0B3)
 

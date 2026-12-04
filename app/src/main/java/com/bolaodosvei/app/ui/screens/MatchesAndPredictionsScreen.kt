@@ -499,7 +499,7 @@ private fun MatchPredictionCard(
                     ) {
                         Text(
                             text = "LIVE ${match.minute}'",
-                            color = LiveRed,
+                            color = Color(liveRedTextHex(activeTheme.isLightTheme)),
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.ExtraBold,

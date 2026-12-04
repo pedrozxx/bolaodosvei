@@ -115,6 +115,11 @@ private enum ObsidianTheme {
     static var textSecondary: Color { isDefault ? Color(rgbHex: 0xA1A1AA) : Color(argbHex: theme.textSecondary) }
     /// Texto sobre fundo verde ou dourado: preto no tema escuro, branco no claro (onde eles escurecem).
     static var onAccent: Color { theme.isLightTheme ? .white : .black }
+    /// Dentro dos modais de fundo escuro fixo (Cofre, Caixa, Cerimônia e a imagem do story): neon e cinza fixos.
+    /// O gold/emerald/textSecondary do tema escurecem nos temas claros e davam 2,4 a 2,9:1 sobre esse fundo.
+    static let goldOnDark = Color(rgbHex: 0xFFD600)
+    static let emeraldOnDark = Color(rgbHex: 0x00E676)
+    static let textSecondaryOnDark = Color(rgbHex: 0xA1A1AA)
     static var isLight: Bool { theme.isLightTheme }
     /// Texto sobre a cor de destaque do clube (chips, selos): preto ou branco, o de maior contraste.
     /// Papéis da cor do clube (o contrato de contraste vale nos 68 temas, como no Android).
@@ -299,8 +304,8 @@ struct ContentView: View {
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(ObsidianTheme.surfaceElevated.opacity(0.95), in: Capsule())
-                                .overlay(Capsule().stroke(ObsidianTheme.border, lineWidth: 1))
+                                .background(Color(rgbHex: 0x14161D).opacity(0.9), in: Capsule())
+                                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
                         }
                     }
                     .padding(.bottom, 76)
@@ -931,7 +936,7 @@ private struct AuthGateView: View {
                     } label: {
                         Text(isRegisterMode ? "Criar Conta e Entrar" : "Entrar no Bolão")
                             .font(.headline)
-                            .foregroundColor(ObsidianTheme.onAccent)
+                            .foregroundColor(.black)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .background(Color.white, in: Capsule())
@@ -1133,7 +1138,7 @@ private struct MatchBentoCard: View {
                 HStack(spacing: 6) {
                     Text("★ JOGO DE OURO (+5 pts)")
                         .font(.caption2.weight(.bold))
-                        .foregroundColor(.black)
+                        .foregroundColor(ObsidianTheme.onAccent)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(ObsidianTheme.gold, in: Capsule())
@@ -1846,7 +1851,7 @@ private struct ShopAndChallengesView: View {
                                 } label: {
                                     Text(challenge.claimed ? "Resgatado ✓" : "Resgatar")
                                         .font(.caption.bold())
-                                        .foregroundColor(challenge.isCompleted && !challenge.claimed ? ObsidianTheme.onAccent : ObsidianTheme.textSecondary)
+                                        .foregroundColor(challenge.isCompleted && !challenge.claimed ? .black : ObsidianTheme.textSecondary)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
                                         .background(
@@ -1886,7 +1891,7 @@ private struct ShopAndChallengesView: View {
                     } label: {
                         Text(viewModel.pendingLootBoxes > 0 ? "Abrir (\(viewModel.pendingLootBoxes))" : "Bloqueada")
                             .font(.caption.bold())
-                            .foregroundColor(viewModel.pendingLootBoxes > 0 ? .black : ObsidianTheme.textSecondary)
+                            .foregroundColor(viewModel.pendingLootBoxes > 0 ? ObsidianTheme.onAccent : ObsidianTheme.textSecondary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(
@@ -1957,7 +1962,7 @@ private struct ShopAndChallengesView: View {
                                         }()
                                         Text(labelText)
                                             .font(.caption.bold())
-                                            .foregroundColor(equipped ? ObsidianTheme.textSecondary : ObsidianTheme.onAccent)
+                                            .foregroundColor(equipped ? ObsidianTheme.textSecondary : .black)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 7)
                                             .background(
@@ -2135,7 +2140,7 @@ private struct GroupAndProfileView: View {
                         } label: {
                             Text("Entrar na Sala")
                                 .font(.caption.bold())
-                                .foregroundColor(ObsidianTheme.onAccent)
+                                .foregroundColor(.black)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(Color.white, in: Capsule())
@@ -2773,7 +2778,7 @@ private struct RoundVaultRevealModal: View {
                 HStack {
                     HStack(spacing: 8) {
                         Image(systemName: "trophy.fill")
-                            .foregroundColor(ObsidianTheme.gold)
+                            .foregroundColor(ObsidianTheme.goldOnDark)
                         Text("Cofre da Rodada")
                             .font(.title3.bold())
                             .foregroundColor(.white)
@@ -2801,12 +2806,12 @@ private struct RoundVaultRevealModal: View {
                                             .foregroundColor(.white)
                                         Text("Seu palpite: \(item.predictedHome) × \(item.predictedAway)\(item.isJoker ? " • ★ Coringa 2x" : "")")
                                             .font(.caption2)
-                                            .foregroundColor(ObsidianTheme.textSecondary)
+                                            .foregroundColor(ObsidianTheme.textSecondaryOnDark)
                                     }
                                     Spacer()
                                     Text(item.points >= 10 ? "🎯 CRAVOU! +\(item.points)" : (item.points >= 7 ? "⚡ SALDO! +\(item.points)" : (item.points > 0 ? "✅ +\(item.points)" : "0 pts")))
                                         .font(.caption2.weight(.heavy))
-                                        .foregroundColor(item.points >= 10 ? ObsidianTheme.gold : (item.points > 0 ? Color(rgbHex: 0x22C55E) : ObsidianTheme.textSecondary))
+                                        .foregroundColor(item.points >= 10 ? ObsidianTheme.goldOnDark : (item.points > 0 ? Color(rgbHex: 0x22C55E) : ObsidianTheme.textSecondaryOnDark))
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 4)
                                         .background((item.points >= 10 ? Color(rgbHex: 0xF59E0B) : Color(rgbHex: 0x22C55E)).opacity(item.points > 0 ? 0.16 : 0.06), in: Capsule())
@@ -2829,7 +2834,7 @@ private struct RoundVaultRevealModal: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Saldo na Loja")
                                 .font(.caption2)
-                                .foregroundColor(ObsidianTheme.textSecondary)
+                                .foregroundColor(ObsidianTheme.textSecondaryOnDark)
                             Text("\(shopBalance) pts")
                                 .font(.subheadline.monospaced().bold())
                                 .foregroundColor(.white)
@@ -2838,10 +2843,10 @@ private struct RoundVaultRevealModal: View {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text("Ranking na Sala")
                                 .font(.caption2)
-                                .foregroundColor(ObsidianTheme.textSecondary)
+                                .foregroundColor(ObsidianTheme.textSecondaryOnDark)
                             Text("#\(currentRank)")
                                 .font(.subheadline.monospaced().weight(.black))
-                                .foregroundColor(ObsidianTheme.gold)
+                                .foregroundColor(ObsidianTheme.goldOnDark)
                         }
                     }
                     .padding(12)
@@ -2911,7 +2916,7 @@ private struct MysteryLootModal: View {
 
                 Text(reward.description)
                     .font(.subheadline)
-                    .foregroundColor(ObsidianTheme.textSecondary)
+                    .foregroundColor(ObsidianTheme.textSecondaryOnDark)
                     .multilineTextAlignment(.center)
 
                 if let item = reward.unlockedItem {
@@ -2929,12 +2934,12 @@ private struct MysteryLootModal: View {
                         .foregroundColor(.black)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(ObsidianTheme.gold, in: Capsule())
+                        .background(ObsidianTheme.goldOnDark, in: Capsule())
                 }
             }
             .padding(24)
             .background(Color(rgbHex: 0x14151A), in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(ObsidianTheme.gold.opacity(0.55), lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(ObsidianTheme.goldOnDark.opacity(0.55), lineWidth: 1.5))
             .padding(.horizontal, 28)
         }
     }
@@ -2962,7 +2967,7 @@ private struct WeeklyCeremonyModal: View {
             GeometryReader { geo in
                 ForEach(0..<14, id: \.self) { i in
                     Circle()
-                        .fill([ObsidianTheme.gold, ObsidianTheme.emerald, Color(rgbHex: 0x38BDF8), ObsidianTheme.crimson][i % 4])
+                        .fill([ObsidianTheme.goldOnDark, ObsidianTheme.emeraldOnDark, Color(rgbHex: 0x38BDF8), ObsidianTheme.crimson][i % 4])
                         .frame(width: 8, height: 8)
                         .position(
                             x: CGFloat((i * 73 + 29) % max(Int(geo.size.width), 100)),
@@ -2984,12 +2989,12 @@ private struct WeeklyCeremonyModal: View {
                 HStack {
                     Text("CERIMÔNIA • \(lastWeek.weekLabel)")
                         .font(.caption2.bold())
-                        .foregroundColor(ObsidianTheme.gold)
+                        .foregroundColor(ObsidianTheme.goldOnDark)
                     Spacer()
                     Button(action: onDismiss) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)
-                            .foregroundColor(ObsidianTheme.textSecondary)
+                            .foregroundColor(ObsidianTheme.textSecondaryOnDark)
                     }
                 }
 
@@ -3010,10 +3015,10 @@ private struct WeeklyCeremonyModal: View {
                             )
                             Text(champ.name)
                                 .font(.headline)
-                                .foregroundColor(ObsidianTheme.gold)
+                                .foregroundColor(ObsidianTheme.goldOnDark)
                             Text("\(champ.points) pontos • \(champ.exactHits) cravadas")
                                 .font(.subheadline.monospacedDigit())
-                                .foregroundColor(ObsidianTheme.textPrimary)
+                                .foregroundColor(.white)
                         }
                         if let img = shareImage {
                             let swiftImg = Image(uiImage: img)
@@ -3026,7 +3031,7 @@ private struct WeeklyCeremonyModal: View {
                                     .foregroundColor(.black)
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 9)
-                                    .background(ObsidianTheme.gold, in: Capsule())
+                                    .background(ObsidianTheme.goldOnDark, in: Capsule())
                             }
                         }
                     }
@@ -3041,7 +3046,7 @@ private struct WeeklyCeremonyModal: View {
                             VStack(spacing: 4) {
                                 Text("🎯 Rei da Cravada")
                                     .font(.caption.bold())
-                                    .foregroundColor(ObsidianTheme.gold)
+                                    .foregroundColor(ObsidianTheme.goldOnDark)
                                 Text("\(bestExact.name) — \(bestExact.exactHits) cravada(s)")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundColor(.white)
@@ -3055,7 +3060,7 @@ private struct WeeklyCeremonyModal: View {
                             VStack(spacing: 4) {
                                 Text("🚀 Maior Virada / Vice")
                                     .font(.caption.bold())
-                                    .foregroundColor(ObsidianTheme.emerald)
+                                    .foregroundColor(ObsidianTheme.emeraldOnDark)
                                 Text("\(runner.name) — \(runner.points) pts")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundColor(.white)
@@ -3074,14 +3079,14 @@ private struct WeeklyCeremonyModal: View {
                             .foregroundColor(.white)
                         Text("O ranking zerou na segunda-feira. Faça seu primeiro palpite e garanta +5 pts bônus de largada!")
                             .font(.subheadline)
-                            .foregroundColor(ObsidianTheme.textSecondary)
+                            .foregroundColor(ObsidianTheme.textSecondaryOnDark)
                             .multilineTextAlignment(.center)
                         Text("+5 PTS BÔNUS NO 1º PALPITE")
                             .font(.caption.bold())
                             .foregroundColor(.black)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(ObsidianTheme.emerald, in: Capsule())
+                            .background(ObsidianTheme.emeraldOnDark, in: Capsule())
                     }
                     .tag(2)
                 }
@@ -3105,7 +3110,7 @@ private struct WeeklyCeremonyModal: View {
             }
             .padding(20)
             .background(Color(rgbHex: 0x14151A), in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(ObsidianTheme.gold.opacity(0.5), lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(ObsidianTheme.goldOnDark.opacity(0.5), lineWidth: 1.5))
             .padding(.horizontal, 20)
         }
     }
@@ -3115,17 +3120,17 @@ private struct WeeklyCeremonyModal: View {
         let card = VStack(spacing: 18) {
             Text("BOLÃO DOS VÉI")
                 .font(.caption.bold())
-                .foregroundColor(ObsidianTheme.emerald)
+                .foregroundColor(ObsidianTheme.emeraldOnDark)
             Text("🏆 CAMPEÃO DA \(lastWeek.weekLabel.uppercased())")
                 .font(.headline.bold())
-                .foregroundColor(ObsidianTheme.gold)
+                .foregroundColor(ObsidianTheme.goldOnDark)
             if let champ = champion {
                 Text(champ.name)
                     .font(.title2.bold())
                     .foregroundColor(.white)
                 Text("\(champ.points) PTS • \(champ.exactHits) CRAVADAS")
                     .font(.subheadline.bold().monospacedDigit())
-                    .foregroundColor(ObsidianTheme.emerald)
+                    .foregroundColor(ObsidianTheme.emeraldOnDark)
             }
         }
         .frame(width: 360, height: 640)

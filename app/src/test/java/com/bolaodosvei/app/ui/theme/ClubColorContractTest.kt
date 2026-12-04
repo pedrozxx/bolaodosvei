@@ -29,6 +29,27 @@ class ClubColorContractTest {
     @Test fun corDoClubeComoTextoLegivelNaSuperficie() =
         assertEquals("", falhas(4.5) { contrastRatio(it.brandTextHex, it.surfaceHex) })
 
+    /** O valor da Sequência 🔥 no Perfil, na superfície do tema. */
+    @Test fun laranjaDaSequenciaLegivelNaSuperficie() =
+        assertEquals("", falhas(4.5) { contrastRatio(streakOrangeHex(it.isLightTheme), it.surfaceHex) })
+
+    /**
+     * A cor do vermelho de texto (liveRedTextHex) no card e sob a tinta de 16% do LiveRed, que é como o "LIVE 32'"
+     * e o ▼ do ranking a usam. É o contrato da cor, não de onde ela é usada.
+     */
+    @Test fun vermelhoAoVivoLegivelNoCard() =
+        assertEquals("", falhas(4.5) {
+            val vermelho = liveRedTextHex(it.isLightTheme)
+            minOf(contrastRatio(vermelho, it.cardHex), contrastRatio(vermelho, tinta(0xFFFF3D57L, 0.16, it.cardHex)))
+        })
+
+    /** [fg] com opacidade [alfa] por cima de [bg], canal a canal. */
+    private fun tinta(fg: Long, alfa: Double, bg: Long): Long =
+        listOf(16, 8, 0).fold(0xFF000000L) { cor, shift ->
+            val c = ((fg shr shift) and 0xFF) * alfa + ((bg shr shift) and 0xFF) * (1 - alfa)
+            cor or (Math.round(c) shl shift)
+        }
+
     @Test fun contasDaWcag() {
         assertEquals(21.0, contrastRatio(0xFF000000, 0xFFFFFFFF), 0.01)
         assertEquals(1.0, contrastRatio(0xFF38BDF8, 0xFF38BDF8), 0.001)

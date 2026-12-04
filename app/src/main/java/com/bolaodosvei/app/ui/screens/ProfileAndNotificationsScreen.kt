@@ -166,7 +166,7 @@ fun ProfileAndNotificationsScreen(
                         TelemetryStatTile(
                             label = "Sequência 🔥",
                             value = "${userStats.currentStreak}",
-                            accent = Color(0xFFF97316),
+                            accent = Color(streakOrangeHex(activeTheme.isLightTheme)),
                             modifier = Modifier.weight(1f)
                         )
                         TelemetryStatTile(

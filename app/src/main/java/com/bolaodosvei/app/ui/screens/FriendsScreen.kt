@@ -581,7 +581,7 @@ fun FriendsScreen(
                             if (delta != 0) {
                                 Text(
                                     text = if (delta > 0) "▲+$delta" else "▼${kotlin.math.abs(delta)}",
-                                    color = if (delta > 0) EmeraldAccent else LiveRed,
+                                    color = if (delta > 0) EmeraldAccent else Color(liveRedTextHex(activeTheme.isLightTheme)),
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
