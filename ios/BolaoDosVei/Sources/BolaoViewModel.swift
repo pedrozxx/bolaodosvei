@@ -227,7 +227,7 @@ final class BolaoViewModel: ObservableObject {
             repository.markVaultClaimed(userId: user.id, items: pendingVaultResults)
             pendingVaultResults = []
             isVaultOpen = false
-            showBanner("🏆 +\(total) pts resgatados no Cofre da Rodada!")
+            showBanner("🏆 Cofre da Rodada: os +\(total) pts já estão no seu saldo.")
         } else {
             isVaultOpen = false
         }

@@ -2712,7 +2712,7 @@ private struct RoundVaultTriggerCard: View {
                         Text("COFRE DA RODADA PRONTO")
                             .font(.caption2.weight(.heavy))
                             .foregroundColor(ObsidianTheme.gold)
-                        Text("\(pendingResults.count) jogo(s) encerrado(s) • +\(totalPoints) pts esperando")
+                        Text("+\(totalPoints) pts já no seu saldo • \(pendingResults.count) jogo(s)")
                             .font(.footnote.bold())
                             .foregroundColor(ObsidianTheme.textPrimary)
                             .lineLimit(1)
@@ -2722,7 +2722,7 @@ private struct RoundVaultTriggerCard: View {
 
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
-                    Text("Tocar para Resgatar Pontos")
+                    Text("Abrir o Cofre")
                         .fontWeight(.heavy)
                 }
                 .font(.caption)
@@ -2850,7 +2850,7 @@ private struct RoundVaultRevealModal: View {
                 }
 
                 Button(action: onConfirmClaim) {
-                    Text(allRevealed ? "Confirmar Resgate (+\(revealedPoints) pts)" : "Revelando resultados...")
+                    Text(allRevealed ? "Fechar o Cofre" : "Revelando resultados...")
                         .font(.subheadline.weight(.heavy))
                         .foregroundColor(Color(rgbHex: 0x09090B))
                         .frame(maxWidth: .infinity)

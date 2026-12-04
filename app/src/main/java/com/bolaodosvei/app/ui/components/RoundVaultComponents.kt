@@ -117,7 +117,7 @@ fun RoundVaultTriggerCard(
                             letterSpacing = 0.6.sp
                         )
                         Text(
-                            text = "${pendingResults.size} jogo(s) encerrado(s) • +$totalPendingPts pts esperando",
+                            text = "+$totalPendingPts pts já no seu saldo • ${pendingResults.size} jogo(s)",
                             color = activeTheme.textPrimaryColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -145,7 +145,7 @@ fun RoundVaultTriggerCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Tocar para Resgatar Pontos",
+                        text = "Abrir o Cofre",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -363,7 +363,7 @@ fun RoundVaultRevealDialog(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = if (allRevealed) "Confirmar Resgate (+$rawRevealedPoints pts)" else "Revelando resultados...",
+                        text = if (allRevealed) "Fechar o Cofre" else "Revelando resultados...",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold
                     )

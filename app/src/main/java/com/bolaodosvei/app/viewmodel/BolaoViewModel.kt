@@ -658,7 +658,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     pendingVaultResults = emptyList()
                 )
             }
-            showBanner("🏆 +$total pts resgatados no Cofre da Rodada!")
+            showBanner("🏆 Cofre da Rodada: os +$total pts já estão no seu saldo.")
         } else {
             _uiState.update { it.copy(isVaultOpen = false) }
         }
