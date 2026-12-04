@@ -136,7 +136,7 @@ fun RoundVaultTriggerCard(
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
@@ -360,7 +360,7 @@ fun RoundVaultRevealDialog(
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = if (allRevealed) "Confirmar Resgate (+$rawRevealedPoints pts)" else "Revelando resultados...",

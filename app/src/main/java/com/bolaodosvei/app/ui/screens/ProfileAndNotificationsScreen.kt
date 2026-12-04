@@ -463,7 +463,7 @@ private fun TelemetryStatTile(
                 fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                maxLines = 1
+                maxLines = 2
             )
         }
     }

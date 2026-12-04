@@ -210,7 +210,7 @@ fun MysteryLootBoxDialog(
                         shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                     ) {
                         Text(
                             text = "Abrir Caixa Misteriosa",
@@ -281,7 +281,7 @@ fun MysteryLootBoxDialog(
                         shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
+                            .heightIn(min = 46.dp)
                     ) {
                         Text(
                             text = "Continuar",
@@ -487,7 +487,7 @@ fun WeeklyCeremonyDialog(
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .heightIn(min = 46.dp)
                 ) {
                     Text(
                         text = if (slideIndex < 2) "Próximo" else "Bora Palpitar!",

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -216,7 +217,7 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                     if (activeTheme.logoUrl.isNotBlank()) {
                                         TeamCrest(
                                             teamName = activeTheme.name,
@@ -235,13 +236,17 @@ private fun BolaoAppRoot(viewModel: BolaoViewModel = viewModel()) {
                                             color = activeTheme.textPrimaryColor,
                                             fontFamily = BolaoDisplayFontFamily,
                                             fontSize = 18.sp,
-                                            letterSpacing = (-0.5).sp
+                                            letterSpacing = (-0.5).sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = if (activeTheme.league != null) "${user.name} • ${activeTheme.name}" else user.name,
                                             color = activeTheme.textSecondaryColor,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }

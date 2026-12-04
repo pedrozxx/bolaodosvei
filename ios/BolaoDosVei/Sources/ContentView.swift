@@ -794,9 +794,9 @@ private struct FloatingPillDock: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.iconName)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                         Text(tab.rawValue)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                     }
                     .foregroundColor(isSelected ? ObsidianTheme.onBrandFill : ObsidianTheme.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -806,9 +806,14 @@ private struct FloatingPillDock: View {
                         in: Capsule()
                     )
                 }
+                .accessibilityShowsLargeContentViewer()
                 .buttonStyle(.plain)
             }
         }
+        // Cresce com o Dynamic Type até xxxLarge. Nos tamanhos de acessibilidade para aí e, como na barra de abas do
+        // sistema, segurar a aba mostra o rótulo ampliado (accessibilityShowsLargeContentViewer), em vez de espremer
+        // cinco abas numa linha.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(6)
         .background(.ultraThinMaterial, in: Capsule())
         .background(ObsidianTheme.surface.opacity(0.9), in: Capsule())
@@ -1334,11 +1339,11 @@ private struct MatchOraclePill: View {
         VStack(spacing: 5) {
             HStack(spacing: 6) {
                 Text("ORÁCULO")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .foregroundColor(ObsidianTheme.brandText)
                 Spacer()
                 Text("\(homeTag) \(oracle.homeWinPct)%  •  E \(oracle.drawPct)%  •  \(awayTag) \(oracle.awayWinPct)%")
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundColor(ObsidianTheme.textSecondary)
             }
 
@@ -2942,6 +2947,16 @@ private struct MysteryLootModal: View {
 
 // MARK: - Weekly Podium Ceremony Modal (3 Slides + Confetti + 9:16 ShareLink)
 
+private let ceremonySlideHeight: CGFloat = 270
+
+private extension View {
+    /// Página da Cerimônia: rola quando o conteúdo passa da altura do carrossel (Dynamic Type grande) e, quando
+    /// cabe, fica centralizada nela, como antes.
+    func ceremonyPage() -> some View {
+        ScrollView { frame(maxWidth: .infinity, minHeight: ceremonySlideHeight) }
+    }
+}
+
 private struct WeeklyCeremonyModal: View {
     let lastWeek: LastWeekResult
     let currentWeekLabel: String
@@ -2988,9 +3003,12 @@ private struct WeeklyCeremonyModal: View {
                     Spacer()
                     Button(action: onDismiss) {
                         Image(systemName: "xmark.circle.fill")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                             .font(.title3)
                             .foregroundColor(ObsidianTheme.textSecondary)
                     }
+                    .accessibilityLabel("Fechar")
                 }
 
                 TabView(selection: $slideIndex) {
@@ -3030,6 +3048,7 @@ private struct WeeklyCeremonyModal: View {
                             }
                         }
                     }
+                    .ceremonyPage()
                     .tag(0)
 
                     // Slide 2: Melhor Cravada & Maior Virada
@@ -3065,6 +3084,7 @@ private struct WeeklyCeremonyModal: View {
                             .background(Color(rgbHex: 0x09090B), in: RoundedRectangle(cornerRadius: 14))
                         }
                     }
+                    .ceremonyPage()
                     .tag(1)
 
                     // Slide 3: Nova semana valendo
@@ -3083,10 +3103,11 @@ private struct WeeklyCeremonyModal: View {
                             .padding(.vertical, 7)
                             .background(ObsidianTheme.emerald, in: Capsule())
                     }
+                    .ceremonyPage()
                     .tag(2)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
-                .frame(height: 270)
+                .frame(height: ceremonySlideHeight)
 
                 Button {
                     if slideIndex < 2 {
