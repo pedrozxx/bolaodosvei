@@ -1,6 +1,7 @@
 package com.bolaodosvei.app.notifications
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -9,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.bolaodosvei.app.data.AppRepository
+import com.bolaodosvei.app.model.League
 import com.bolaodosvei.app.model.MatchStatus
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,7 +27,13 @@ class MatchSyncWorker(
             val repository = AppRepository(applicationContext)
             val notificationManager = MatchNotificationManager(applicationContext)
             val settings = repository.loadNotificationSettings()
-            val matches = repository.fetchScheduleMatches() ?: return Result.retry()
+            // Ele só avisa que um jogo começou: sem permissão ou sem liga ligada, nem consulta a ESPN; com elas,
+            // só as ligas ligadas e só hoje (antes, as 7 ligas × 5 dias a cada 15 min)
+            val leagues = League.entries.filter { settings.isEnabled(it) }
+            if (leagues.isEmpty() || !NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
+                return Result.success()
+            }
+            val matches = repository.fetchScheduleMatches(leagues = leagues, days = 1) ?: return Result.retry()
 
             val prefs = applicationContext.getSharedPreferences("bolao_worker_prefs", Context.MODE_PRIVATE)
             val todayKey = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())

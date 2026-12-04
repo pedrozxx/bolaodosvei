@@ -289,6 +289,45 @@ fun shouldPollInBackground(
     }
 }
 
+/**
+ * Quanto valem os dias seguintes e a tabela da ESPN. O placar de hoje é buscado a cada volta (60 s); o resto
+ * quase não muda, e buscar tudo a cada volta dava 42 GETs por minuto (7 ligas × 5 dias + 7 tabelas).
+ */
+const val ESPN_SLOW_MAX_AGE_MS = 10 * 60 * 1000L
+
+/**
+ * A resposta guardada em [cache] serve por [maxAgeMs]. Falha (null) não fica guardada: a próxima volta tenta
+ * de novo. O que venceu sai do [cache] a cada busca nova, então ele não cresce com os dias. Idade negativa
+ * (relógio do aparelho voltou) conta como vencida.
+ */
+fun <V : Any> cachedFetch(
+    cache: MutableMap<String, Pair<Long, V>>,
+    key: String,
+    maxAgeMs: Long,
+    nowMillis: Long,
+    fetch: () -> V?
+): V? {
+    cache[key]?.let { (at, value) -> if (nowMillis - at in 0 until maxAgeMs) return value }
+    val fresh = fetch() ?: return null
+    cache.values.removeAll { nowMillis - it.first !in 0 until maxAgeMs }
+    cache[key] = nowMillis to fresh
+    return fresh
+}
+
+/** O lastActiveAt decide o dono da sala com janela de 3 dias: renovar a cada 6 h sobra. */
+const val BOLAO_KEEPALIVE_MS = 6 * 60 * 60 * 1000L
+
+/**
+ * A atualização dos placares reenvia o meu bolão para a sala quando a pontuação da semana (semana, pontos) muda
+ * ou quando o último envio tem [BOLAO_KEEPALIVE_MS]. Palpite, perfil e loja já vão na hora em que mudam.
+ */
+fun shouldRepushBolao(
+    weekPointsBefore: Pair<String, Int>,
+    weekPointsAfter: Pair<String, Int>,
+    lastPushMillis: Long,
+    nowMillis: Long
+): Boolean = weekPointsBefore != weekPointsAfter || nowMillis - lastPushMillis >= BOLAO_KEEPALIVE_MS
+
 data class NotificationSettings(
     val enabledLeagues: Map<League, Boolean> = League.entries.associateWith { true }
 ) {

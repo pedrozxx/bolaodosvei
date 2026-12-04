@@ -1024,13 +1024,15 @@ final class AppRepository {
 
         let results: [(League, [Match]?)] = await withTaskGroup(of: (League, [Match]?).self) { group in
             for league in League.allCases {
-                for dateParam in dateParams {
+                for (offset, dateParam) in dateParams.enumerated() {
                     group.addTask { [self] in
                         (league, await self.fetchEspnScoreboardForDate(
                             league: league,
                             dateParam: dateParam,
                             startOfToday: startOfToday,
-                            localTz: localTz
+                            localTz: localTz,
+                            // Hoje sempre fresco (placar ao vivo); os dias seguintes servem por espnSlowMaxAge
+                            maxAge: offset == 0 ? 0 : self.espnSlowMaxAge
                         ))
                     }
                 }
@@ -1081,6 +1083,29 @@ final class AppRepository {
         }
     }
 
+    /// Quanto valem os dias seguintes e a tabela da ESPN, como no Android (ESPN_SLOW_MAX_AGE_MS): buscar tudo a
+    /// cada volta dava 42 GETs por minuto (7 ligas × 5 dias + 7 tabelas).
+    private let espnSlowMaxAge: TimeInterval = 10 * 60
+    private let espnCacheLock = NSLock()
+    private var espnCache: [String: (at: Date, data: Data)] = [:]
+
+    /// Igual ao cachedFetch do Android: a resposta serve por [maxAge], falha não fica guardada e o que venceu sai
+    /// a cada busca nova. Só em memória.
+    private func espnGetData(_ url: String, maxAge: TimeInterval) async -> Data? {
+        guard maxAge > 0 else { return await httpGetData(urlString: url) }
+        // Idade negativa (relógio do aparelho voltou) conta como vencida
+        if let hit = espnCacheLock.withLock({ espnCache[url] }), (0..<maxAge).contains(Date().timeIntervalSince(hit.at)) {
+            return hit.data
+        }
+        guard let data = await httpGetData(urlString: url) else { return nil }
+        let now = Date()
+        espnCacheLock.withLock {
+            espnCache = espnCache.filter { (0..<maxAge).contains(now.timeIntervalSince($0.value.at)) }
+            espnCache[url] = (now, data)
+        }
+        return data
+    }
+
     private func httpGetData(urlString: String, includeRoomPin: Bool = false) async -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
@@ -1125,12 +1150,15 @@ final class AppRepository {
         dateParam: String,
         startOfToday: Date,
         localTz: TimeZone,
-        window: ClosedRange<Int> = 0...3
+        window: ClosedRange<Int> = 0...3,
+        maxAge: TimeInterval = 0
     ) async -> [Match]? {
         let url = "https://site.api.espn.com/apis/site/v2/sports/soccer/\(league.espnSlug)/scoreboard?dates=\(dateParam)"
-        guard let data = await httpGetData(urlString: url),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let data = await espnGetData(url, maxAge: maxAge) else { return nil }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let events = root["events"] as? [[String: Any]] else {
+            // Resposta que não abre não fica 10 min no cache derrubando a liga inteira
+            espnCacheLock.withLock { espnCache[url] = nil }
             return nil
         }
 
@@ -1245,7 +1273,7 @@ final class AppRepository {
 
     private func fetchEspnStandings(league: League) async -> [StandingRow] {
         let url = "https://site.api.espn.com/apis/v2/sports/soccer/\(league.espnSlug)/standings"
-        guard let data = await httpGetData(urlString: url),
+        guard let data = await espnGetData(url, maxAge: espnSlowMaxAge),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let children = root["children"] as? [[String: Any]],
               let firstChild = children.first,

@@ -108,6 +108,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     private var chatPollingJob: Job? = null
     /** Um envio do meu bolão por vez (ver pushMyBolao). */
     private val bolaoPushLock = Mutex()
+    /** Último envio do meu bolão que deu certo (0 = nenhum ainda: a primeira atualização envia). */
+    private var lastBolaoPushMillis = 0L
     /** Mensagens minhas que ainda não chegaram à sala (enviando ou falharam): ficam na conversa até chegar. */
     private val chatOutbox = mutableMapOf<String, ChatMessage>()
     /** Buscas do chat: a resposta de uma busca mais velha que a última aplicada é descartada. */
@@ -273,6 +275,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
         refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             try {
+                val weekPointsBefore = _uiState.value.let { it.currentWeekLabel to it.userWeeklyPoints }
                 val previousMatches = _uiState.value.matches.associateBy { it.id }
                 val allSchedule = repository.fetchScheduleMatches(previous = _uiState.value.upcomingMatches)
                 if (allSchedule == null) {
@@ -291,7 +294,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                 val fetchedMatches = allSchedule.filter {
                     it.dayOffset == 0 || it.status == MatchStatus.LIVE || it.status == MatchStatus.HALFTIME
                 }
-                val fetchedStandings = repository.fetchStandings()
+                // Em segundo plano ninguém vê a tabela: fica a que já estava, e a volta para o app atualiza
+                val fetchedStandings = if (appInForeground) repository.fetchStandings() else emptyMap()
 
                 fetchedMatches.forEach { updated ->
                     val prev = previousMatches[updated.id]
@@ -357,17 +361,18 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val afterRefresh = _uiState.value
-                val meUser = afterRefresh.currentUser
                 val room = afterRefresh.roomState.roomCode
-                if (meUser != null && room.isNotBlank() && repository.hasSyncServer()) {
-                    repository.pushUserBolaoToRoom(
-                        roomCode = room,
-                        user = meUser,
-                        predictions = afterRefresh.userPredictions,
-                        equippedFrameId = afterRefresh.shopState.equippedFrameId,
-                        equippedTitle = ShopCatalog.findById(afterRefresh.shopState.equippedTitleId)?.badgeText,
-                        weeklyPoints = afterRefresh.userWeeklyPoints
-                    )
+                // Antes ia o participante inteiro (palpites e foto) a cada atualização, inclusive em segundo plano
+                // roomPushPending: em segundo plano o syncRoomNow não roda, então o envio que falhou volta por aqui
+                if (afterRefresh.currentUser != null && room.isNotBlank() && repository.hasSyncServer() &&
+                    (repository.roomPushPending || shouldRepushBolao(
+                        weekPointsBefore,
+                        afterRefresh.currentWeekLabel to afterRefresh.userWeeklyPoints,
+                        lastBolaoPushMillis,
+                        System.currentTimeMillis()
+                    ))
+                ) {
+                    pushMyBolao(room)
                 }
                 if (appInForeground) syncRoomNow()
             } finally {
@@ -534,6 +539,7 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             snap.userWeeklyPoints // ranking semanal (main): o reenvio manda o mesmo número
         )
         repository.roomPushPending = !ok
+        if (ok) lastBolaoPushMillis = System.currentTimeMillis()
         ok
     }
 
@@ -818,19 +824,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
                     savedAccounts = repository.getSavedAccountSummaries()
                 )
             }
-            val snap = _uiState.value
-            val room = snap.roomState.roomCode
-            if (room.isNotBlank() && repository.hasSyncServer()) {
-                repository.pushUserBolaoToRoom(
-                    room,
-                    updated,
-                    snap.userPredictions,
-                    snap.shopState.equippedFrameId,
-                    ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText,
-                    snap.userWeeklyPoints,
-                    avatarPhotoBase64 = thumbBase64
-                )
-            }
+            // pushMyBolao: se falhar, fica pendente e é reenviado (a foto sai do caminho salvo, a mesma miniatura)
+            val room = _uiState.value.roomState.roomCode
+            if (room.isNotBlank() && repository.hasSyncServer()) pushMyBolao(room)
             showBanner("Foto de perfil atualizada!")
         }
     }
@@ -847,19 +843,8 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch {
-            val snap = _uiState.value
-            val room = snap.roomState.roomCode
-            if (room.isNotBlank() && repository.hasSyncServer()) {
-                repository.pushUserBolaoToRoom(
-                    room,
-                    updated,
-                    snap.userPredictions,
-                    snap.shopState.equippedFrameId,
-                    ShopCatalog.findById(snap.shopState.equippedTitleId)?.badgeText,
-                    snap.userWeeklyPoints,
-                    avatarPhotoBase64 = null
-                )
-            }
+            val room = _uiState.value.roomState.roomCode
+            if (room.isNotBlank() && repository.hasSyncServer()) pushMyBolao(room)
         }
         showBanner("Foto de perfil removida")
     }
@@ -869,8 +854,13 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
     fun buyShopItem(itemId: String) {
         val user = _uiState.value.currentUser ?: return
         val item = ShopCatalog.findById(itemId) ?: return
+        val shopBefore = _uiState.value.shopState
         val result = repository.purchaseShopItem(user.id, item)
         result.onSuccess { newShop ->
+            // A primeira moldura e o primeiro título comprados saem equipados: os amigos precisam ver
+            val room = _uiState.value.roomState.roomCode
+            val equipChanged = newShop.equippedFrameId != shopBefore.equippedFrameId ||
+                newShop.equippedTitleId != shopBefore.equippedTitleId
             if (item.id == "powerup_ice_shield") {
                 val updatedStreak = repository.loadStreakState(user.id)
                 _uiState.update { it.copy(shopState = newShop, streakState = updatedStreak) }
@@ -878,6 +868,9 @@ class BolaoViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _uiState.update { it.copy(shopState = newShop) }
                 showBanner("Item adquirido: ${item.name}!")
+            }
+            if (equipChanged && room.isNotBlank() && repository.hasSyncServer()) {
+                viewModelScope.launch { pushMyBolao(room) }
             }
         }.onFailure { err ->
             showBanner(err.message ?: "Pontos insuficientes.")

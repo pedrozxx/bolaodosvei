@@ -29,6 +29,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 class AppRepository(context: Context) {
@@ -778,7 +779,9 @@ class AppRepository(context: Context) {
         val room = roomCode.trim().uppercase()
         if (!baseUrl.startsWith("http") || room.isEmpty()) return@withContext false
 
-        val endpoint = "$baseUrl/salas/$room/participantes/${user.id}${syncSuffix(baseUrl)}"
+        // print=silent: o Firebase responde 204 sem devolver o participante inteiro (palpites e foto) que acabou de receber
+        val silent = if (syncSuffix(baseUrl).isNotEmpty()) "?print=silent" else ""
+        val endpoint = "$baseUrl/salas/$room/participantes/${user.id}${syncSuffix(baseUrl)}$silent"
 
         val predsObj = JSONObject()
         predictions.forEach { (matchId, p) ->
@@ -1515,25 +1518,31 @@ class AppRepository(context: Context) {
      * null = nenhuma requisição à ESPN respondeu (sem rede ou ESPN fora); lista vazia = respondeu e não há jogos.
      * Liga com alguma data sem resposta fica com os jogos dela em [previous], em vez de sumir da tela.
      */
-    suspend fun fetchScheduleMatches(previous: List<Match> = emptyList()): List<Match>? = withContext(Dispatchers.IO) {
+    suspend fun fetchScheduleMatches(
+        previous: List<Match> = emptyList(),
+        leagues: List<League> = League.entries,
+        days: Int = 5
+    ): List<Match>? = withContext(Dispatchers.IO) {
         val localTz = TimeZone.getDefault()
         val todayCal = Calendar.getInstance(localTz)
         val espnDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = localTz }
 
-        val dateParams = (0..4).map { offset ->
+        val dateParams = (0 until days).map { offset ->
             val cal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
             espnDateFmt.format(cal.time)
         }
 
         val results = coroutineScope {
-            League.entries.flatMap { league ->
-                dateParams.map { dateParam ->
-                    async { fetchEspnScoreboardForDate(league, dateParam, todayCal, localTz) }
+            leagues.flatMap { league ->
+                dateParams.mapIndexed { offset, dateParam ->
+                    // Hoje sempre fresco (placar ao vivo); os dias seguintes servem por ESPN_SLOW_MAX_AGE_MS
+                    val maxAgeMs = if (offset == 0) 0L else ESPN_SLOW_MAX_AGE_MS
+                    async { fetchEspnScoreboardForDate(league, dateParam, todayCal, localTz, maxAgeMs = maxAgeMs) }
                 }
             }.awaitAll()
         }
         if (results.all { it == null }) return@withContext null
-        val failedLeagues = League.entries.zip(results.chunked(dateParams.size))
+        val failedLeagues = leagues.zip(results.chunked(dateParams.size))
             .filter { (_, perDate) -> perDate.any { it == null } }
             .map { it.first }
             .toSet()
@@ -1569,6 +1578,13 @@ class AppRepository(context: Context) {
             }.awaitAll().filter { it.second.isNotEmpty() }.toMap()
         }
     }
+
+    /** Respostas da ESPN por URL (dias seguintes e tabelas), só em memória: some quando o app fecha. */
+    private val espnCache = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    private fun espnGet(url: String, maxAgeMs: Long): String? =
+        if (maxAgeMs <= 0L) httpGet(url)
+        else cachedFetch(espnCache, url, maxAgeMs, System.currentTimeMillis()) { httpGet(url) }
 
     private fun httpGet(urlString: String, extraHeaders: Map<String, String> = emptyMap()): String? {
         var conn: HttpURLConnection? = null
@@ -1635,10 +1651,11 @@ class AppRepository(context: Context) {
         dateParam: String,
         todayCal: Calendar,
         localTz: TimeZone,
-        window: IntRange = 0..3
+        window: IntRange = 0..3,
+        maxAgeMs: Long = 0L
     ): List<Match>? {
         val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.espnSlug}/scoreboard?dates=$dateParam"
-        val body = httpGet(url) ?: return null
+        val body = espnGet(url, maxAgeMs) ?: return null
         val localTimeFmt = SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = localTz }
         val localDateFmt = SimpleDateFormat("dd/MM", Locale.getDefault()).apply { timeZone = localTz }
 
@@ -1730,13 +1747,14 @@ class AppRepository(context: Context) {
             }
             list
         } catch (_: Exception) {
+            espnCache.remove(url) // resposta que não abre não fica 10 min no cache derrubando a liga inteira
             null
         }
     }
 
     private fun fetchEspnStandings(league: League): List<StandingRow> {
         val url = "https://site.api.espn.com/apis/v2/sports/soccer/${league.espnSlug}/standings"
-        val body = httpGet(url) ?: return emptyList()
+        val body = espnGet(url, ESPN_SLOW_MAX_AGE_MS) ?: return emptyList()
         return try {
             val root = JSONObject(body)
             val children = root.optJSONArray("children") ?: return emptyList()
